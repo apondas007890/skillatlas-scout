@@ -36,8 +36,8 @@
 | `limit` | `integer` | Maximum number of items returned in `skills` | `limit=3` |
 | `offset` | `integer` | Pagination offset into matching results | `offset=1` |
 | `category` | `string` | Filters by category slug (e.g., `research`, `devops`) | `category=research` |
-| `agent` | `string` | Filters by compatible agent/IDE slug (e.g., `cursor`) | `agent=cursor` |
-| `resource_type` | `string` | Filters by resource type (e.g., `MCP Server`) | `resource_type=MCP%20Server` |
+| `agent` | `string` | Filters by compatible agent/IDE slug. **Case-sensitive lowercase kebab-case** (e.g., `antigravity`, `claude-code`, `cursor`, `gemini-cli`). `scripts/_client.py` (`normalize_agent`) trims, lowercases, and converts spaces/underscores to hyphens without inventing aliases. | `agent=cursor` |
+| `resource_type` | `string` | Filters by associated `resource_types` array (e.g., `MCP Server` also matches `Agent Skill` items that include `MCP Server` in `resource_types`). Note: `primary_resource_type` is ignored by the API; `scripts/search.py --primary-type` filters the bounded 10-candidate window client-side. | `resource_type=MCP%20Server` |
 
 *(Other endpoints, max `limit` caps, and rate-limit thresholds remain `Unknown` until inspected.)*
 

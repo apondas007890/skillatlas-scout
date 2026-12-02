@@ -20,20 +20,195 @@ import details  # noqa: E402
 import search  # noqa: E402
 
 
+class TestSearchRankingAndFiltering(unittest.TestCase):
+    """Tests for deterministic keyword ranking and resource-type filtering."""
+
+    def test_react_testing_prefers_both_tokens_over_single_token(self) -> None:
+        candidates = [
+            {
+                "id": "android-testing",
+                "name": "Android Testing Skills",
+                "description": "Mobile testing workflows.",
+                "tags": ["testing"],
+            },
+            {
+                "id": "react-vitest",
+                "name": "React Testing Helper",
+                "description": "Component testing for React apps.",
+                "tags": ["react", "testing"],
+            },
+        ]
+        ranked = search.rank_candidates("React testing", candidates)
+        self.assertEqual([c["id"] for c in ranked], ["react-vitest", "android-testing"])
+
+    def test_python_api_testing_avoids_asyncapi_substring_match(self) -> None:
+        candidates = [
+            {
+                "id": "drawio",
+                "name": "Drawio Skill",
+                "description": "Diagrams for workflows.",
+                "tags": ["asyncapi"],
+            },
+            {
+                "id": "pytest-api",
+                "name": "Python API Testing",
+                "description": "Test Python REST APIs with pytest.",
+                "tags": ["python", "api", "testing"],
+            },
+        ]
+        self.assertEqual(search.score_candidate(["python", "api", "testing"], candidates[0]), (0, 0))
+        ranked = search.rank_candidates("Python API testing", candidates)
+        self.assertEqual([c["id"] for c in ranked], ["pytest-api", "drawio"])
+
+    def test_azure_data_engineering_prefers_name_description_over_tags(self) -> None:
+        candidates = [
+            {
+                "id": "tag-only",
+                "name": "Generic Notes",
+                "description": "General notes.",
+                "tags": ["azure", "data", "engineering"],
+            },
+            {
+                "id": "azure-de",
+                "name": "Azure Data Engineering",
+                "description": "Pipelines for Azure data engineering.",
+                "tags": [],
+            },
+        ]
+        ranked = search.rank_candidates("Azure data engineering", candidates)
+        self.assertEqual([c["id"] for c in ranked], ["azure-de", "tag-only"])
+
+    def test_case_and_punctuation_normalization(self) -> None:
+        tokens = search.unique_tokens("React, TESTING!! (v2)")
+        self.assertEqual(tokens, ["react", "testing", "v2"])
+
+    def test_repeated_tokens_counted_once(self) -> None:
+        candidate = {
+            "id": "one",
+            "name": "Testing Guide",
+            "description": "Testing testing testing.",
+            "tags": ["testing"],
+        }
+        score = search.score_candidate(search.unique_tokens("testing testing react"), candidate)
+        self.assertEqual(score, (1, 0))
+
+    def test_stable_tie_breaking_preserves_api_order(self) -> None:
+        candidates = [
+            {"id": "first", "name": "Testing A", "description": ""},
+            {"id": "second", "name": "Testing B", "description": ""},
+            {"id": "third", "name": "Testing C", "description": ""},
+        ]
+        ranked = search.rank_candidates("testing", candidates)
+        self.assertEqual([c["id"] for c in ranked], ["first", "second", "third"])
+
+    def test_empty_and_one_token_queries(self) -> None:
+        self.assertEqual(search.unique_tokens("   !!! "), [])
+        candidates = [{"id": "a", "name": "Alpha"}, {"id": "b", "name": "Beta"}]
+        self.assertEqual([c["id"] for c in search.rank_candidates("", candidates)], ["a", "b"])
+        self.assertEqual([c["id"] for c in search.rank_candidates("beta", candidates)], ["b", "a"])
+
+    def test_multitype_formatting_and_primary_type_filtering(self) -> None:
+        multi = {
+            "id": "geo-optimizer",
+            "primary_resource_type": "Agent Skill",
+            "resource_types": ["Agent Skill", "MCP Server"],
+        }
+        mcp = {
+            "id": "magic-mcp",
+            "primary_resource_type": "MCP Server",
+            "resource_types": ["MCP Server"],
+        }
+        missing = {"id": "missing-fields"}
+
+        self.assertEqual(search.format_resource_types(multi), "Agent Skill (also: MCP Server)")
+        self.assertEqual(search.format_resource_types(mcp), "MCP Server")
+        self.assertEqual(search.format_resource_types(missing), "Unknown")
+
+        filtered = search.filter_primary_type([multi, mcp, missing], "mcp server")
+        self.assertEqual([c["id"] for c in filtered], ["magic-mcp"])
+
+
 class TestSearchScript(unittest.TestCase):
-    """Tests for `scripts/search.py` and `_client.build_search_url`."""
+    """Tests for `scripts/search.py` CLI and `_client.build_search_url`."""
 
     def test_build_search_url_includes_filters(self) -> None:
         url = _client.build_search_url(
             "testing",
-            limit=3,
+            limit=10,
             agent="cursor",
             resource_type="MCP Server",
         )
         self.assertIn("q=testing", url)
-        self.assertIn("limit=3", url)
+        self.assertIn("limit=10", url)
         self.assertIn("agent=cursor", url)
         self.assertIn("resource_type=MCP+Server", url)
+
+    def test_normalize_agent_identifiers(self) -> None:
+        self.assertEqual(_client.normalize_agent("Antigravity"), "antigravity")
+        self.assertEqual(_client.normalize_agent(" Claude Code "), "claude-code")
+        self.assertEqual(_client.normalize_agent("Cursor"), "cursor")
+        self.assertEqual(_client.normalize_agent("Gemini CLI"), "gemini-cli")
+        self.assertEqual(_client.normalize_agent("OpenAI_Codex"), "openai-codex")
+        self.assertEqual(_client.normalize_agent("gemini-cli"), "gemini-cli")
+        self.assertEqual(_client.normalize_agent("   "), "")
+
+    def test_build_search_url_normalizes_agent_and_omits_empty(self) -> None:
+        url_cc = _client.build_search_url("testing", limit=10, agent=" Claude Code ")
+        self.assertIn("agent=claude-code", url_cc)
+        url_empty = _client.build_search_url("testing", limit=10, agent="   ")
+        self.assertNotIn("agent=", url_empty)
+
+    def test_search_requests_bounded_window_and_displays_match_reason(self) -> None:
+        stdout = io.StringIO()
+        payload = {
+            "ok": True,
+            "total": 41,
+            "skills": [
+                {
+                    "id": "geo-optimizer",
+                    "name": "GEO Optimizer",
+                    "source": "https://github.com/example/geo",
+                    "primary_resource_type": "Agent Skill",
+                    "resource_types": ["Agent Skill", "MCP Server"],
+                    "primary_capability": "Developer workflow support",
+                    "best_for": ["SEO"],
+                    "match_reason": "Matched in description",
+                    "tested": False,
+                    "verdict": "Repo signals only.",
+                },
+                {
+                    "id": "magic-mcp",
+                    "name": "Magic MCP",
+                    "source": "https://github.com/example/magic-mcp",
+                    "primary_resource_type": "MCP Server",
+                    "resource_types": ["MCP Server"],
+                    "primary_capability": "UI generation",
+                    "best_for": ["MCP workflows"],
+                    "match_reason": "Matched in name",
+                    "tested": False,
+                    "verdict": "Repo signals only.",
+                },
+            ],
+        }
+        with patch.object(search, "fetch_json", return_value=payload) as mock_fetch:
+            with redirect_stdout(stdout):
+                code = search.main(["search.py", "mcp", "--type", "MCP Server", "--primary-type"])
+        self.assertEqual(code, 0)
+        called_url = mock_fetch.call_args[0][0]
+        self.assertIn("limit=10", called_url)
+        self.assertIn("resource_type=MCP+Server", called_url)
+        out = stdout.getvalue()
+        self.assertIn("Magic MCP (id: magic-mcp)", out)
+        self.assertNotIn("geo-optimizer", out)
+        self.assertIn("Match Reason: Matched in name", out)
+        self.assertIn("keyword-ranked", out)
+
+    def test_primary_type_flag_requires_type(self) -> None:
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = search.main(["search.py", "mcp", "--primary-type"])
+        self.assertEqual(code, 2)
+        self.assertIn("--primary-type requires --type", stderr.getvalue())
 
     def test_search_type_filter_returns_results(self) -> None:
         stdout = io.StringIO()
@@ -46,6 +221,7 @@ class TestSearchScript(unittest.TestCase):
                     "name": "QA Skills Sample",
                     "source": "https://github.com/example/qa-skills",
                     "primary_resource_type": "Agent Skill",
+                    "resource_types": ["Agent Skill", "MCP Server"],
                     "primary_capability": "Testing workflows",
                     "best_for": ["Automated QA"],
                     "tested": False,
@@ -60,7 +236,7 @@ class TestSearchScript(unittest.TestCase):
         called_url = mock_fetch.call_args[0][0]
         self.assertIn("resource_type=Agent+Skill", called_url)
         self.assertIn("QA Skills Sample (id: qa-skills-sample)", stdout.getvalue())
-        self.assertIn("Resource Type: Agent Skill", stdout.getvalue())
+        self.assertIn("Resource Type: Agent Skill (also: MCP Server)", stdout.getvalue())
 
     def test_search_handles_empty_query_argument(self) -> None:
         stderr = io.StringIO()

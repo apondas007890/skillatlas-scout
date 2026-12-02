@@ -256,7 +256,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 
 ## 14. Repository structure
 
-**Status:** Verified against workspace on `2026-12-02` (`27` Markdown files including `SKILL.md` and `ADR-002`; `LICENSE`; `.gitignore`; `scripts/_client.py`, `scripts/search.py`, `scripts/details.py`; `tests/test_scripts.py`; no `package.json`, `pyproject.toml`, or `.github/`).
+**Status:** Verified against workspace on `2026-12-02` (`27` Markdown files including `SKILL.md` and `ADR-002`; `LICENSE`; `.gitignore`; `.github/workflows/ci.yml`; `scripts/_client.py`, `scripts/search.py`, `scripts/details.py`; `tests/test_scripts.py`).
 
 | Location | Purpose | Current Files |
 | :--- | :--- | :--- |
@@ -270,6 +270,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 | [SKILL.md](SKILL.md) | Agent skill instructions | Present |
 | `scripts/` | Core execution scripts | [_client.py](scripts/_client.py), [search.py](scripts/search.py), [details.py](scripts/details.py) |
 | `tests/` | Automated unit tests (`unittest`) | [test_scripts.py](tests/test_scripts.py) |
+| `.github/workflows/` | GitHub Actions CI | [ci.yml](.github/workflows/ci.yml) |
 | `docs/architecture/` | Technical architecture | [system-overview.md](docs/architecture/system-overview.md), [skillatlas-integration.md](docs/architecture/skillatlas-integration.md), [data-flow.md](docs/architecture/data-flow.md), [agent-compatibility.md](docs/architecture/agent-compatibility.md), [security-and-permissions.md](docs/architecture/security-and-permissions.md) |
 | `docs/product/` | Product behaviour and requirements | [product-vision.md](docs/product/product-vision.md), [interaction-and-clarification.md](docs/product/interaction-and-clarification.md), [recommendation-and-ranking.md](docs/product/recommendation-and-ranking.md) |
 | `docs/integrations/` | External integrations | [skillatlas-api.md](docs/integrations/skillatlas-api.md), [upstream-evidence.md](docs/integrations/upstream-evidence.md), [supported-environments.md](docs/integrations/supported-environments.md) |
@@ -289,7 +290,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 | Cloudflare integration | `Confirmed` (API consumer); requires explicit `User-Agent` header |
 | GitHub evidence retrieval | `Planned` |
 | Testing framework | `Confirmed` (Phase 4): Python built-in `unittest` ([tests/test_scripts.py](tests/test_scripts.py)) |
-| CI/CD | `Not yet decided` |
+| CI/CD | `Added`: [ci.yml](.github/workflows/ci.yml) (Python `3.11`, `3.12`, `3.13`; pending first GitHub Actions run) |
 
 See [docs/development/development-setup.md](docs/development/development-setup.md) and [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md).
 
@@ -319,21 +320,30 @@ Pre-`2026-12-02` development history: `Unknown` / None. Full ledger: [docs/devel
 - It targets 12 AI coding environments (compatibility evidence `Pending verification`).
 - It must never install or execute resources without explicit user permission.
 
-- Automated unit tests ([tests/test_scripts.py](tests/test_scripts.py)) using `unittest` with mocked API responses are implemented and passing (`17/17`).
-- Tracked Python bytecode cache (`scripts/__pycache__/_client.cpython-314.pyc`) has been removed from Git tracking via `git rm -r --cached scripts/__pycache__` while preserving local files.
-- [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/development/testing-strategy.md](docs/development/testing-strategy.md), and [docs/development/development-setup.md](docs/development/development-setup.md) reflect the current Python 3 CLI and `unittest` setup.
+- Automated unit tests ([tests/test_scripts.py](tests/test_scripts.py)) using `unittest` with mocked API responses are implemented and passing (`29/29`).
+- Deterministic keyword-based ranking (10-candidate window, whole-token matching, `match_reason` output), `--primary-type` exact filtering, and lowercase kebab-case `normalize_agent` (`scripts/_client.py`) are implemented.
+- Official skill format/path docs verified for Antigravity, Claude Code, Cursor, and OpenAI Codex (live agent workflows not yet tested); remaining 8 environments are `Pending verification`.
+- GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) added (not yet executed on GitHub).
 
 ### Not yet confirmed
 
-- CI/CD pipeline (GitHub Actions not yet configured).
-- Compatibility evidence for all 12 target AI coding environments.
-- Additional SkillAtlas API endpoints beyond `GET /api/skills` (if any).
-- Local caching strategy and multi-turn ranking weights beyond API search order.
+- Live end-to-end agent skill workflows in Antigravity, Claude Code, Cursor, and OpenAI Codex (and compatibility for the remaining 8 environments).
+- First GitHub Actions CI workflow run on GitHub.
+- Additional SkillAtlas API endpoints beyond `GET /api/skills` and `GET /api/skills/:id`.
+- Local caching strategy.
 
 Do not treat unconfirmed items as implemented.
 
 ## 18. Completed work
 
+- **`2026-12-02` (Agent Identifier Normalization Fix) — `normalize_agent` in `scripts/_client.py`:**
+  - **What changed:** Added `normalize_agent(agent)` in `scripts/_client.py` (trims, lowercases, replaces spaces/underscores with hyphens, no invented aliases) and called it in `build_search_url`; added 2 unit tests (`29` total) in `tests/test_scripts.py`; updated `docs/integrations/skillatlas-api.md`, `CHANGELOG.md`, and `READFIRST.md`.
+  - **Tests/Checks performed:** `python -m unittest discover -s tests -v`, live `search.py "testing"` with `--agent "Antigravity"`, `"Claude Code"`, `"Cursor"`, and `"Gemini CLI"`, `git diff --check`, and Markdown link checks.
+  - **Results:** `29/29` unit tests passed (`OK`); live results matched lowercase API totals (`Antigravity` -> 3, `Claude Code` -> 47, `Cursor` -> 40, `Gemini CLI` -> 9); `git diff --check` and link checks clean.
+- **`2026-12-02` (v0.1 Preview Improvements) — Keyword ranking, `--primary-type`, `SKILL.md`/README clarity, compatibility docs, and CI:**
+  - **What changed:** Added 10-candidate bounded window, deterministic whole-token keyword ranking, `match_reason` display, `--primary-type` filter, and multi-type display to `scripts/search.py`; expanded `tests/test_scripts.py` from `17` to `27` mocked tests; updated `SKILL.md` (requires `SKILL.md` + `scripts/`, skill-relative path resolution, honest partial-match reporting); updated `README.md` (Option A CLI vs. Option B AI Agent Skill); updated `docs/integrations/supported-environments.md` and `docs/integrations/skillatlas-api.md`; added `.github/workflows/ci.yml`; updated `docs/development/testing-strategy.md`, `CHANGELOG.md`, and `READFIRST.md`.
+  - **Tests/Checks performed:** `27` unit tests (`unittest`), live `search.py` (`"React testing"`, `"mcp" --type "MCP Server"`, `"mcp" --type "MCP Server" --primary-type`), nested skill directory CLI execution in temp external project, `git diff --check`, and Markdown link check.
+  - **Results:** `27/27` unit tests passed (`OK`); `--primary-type` filtered `GEO Optimizer` out of 10 candidates leaving 7 exact `MCP Server` candidates; nested skill dir CLI execution passed (`exit code 0`).
 - **`2026-12-02` (Phase 4 Final Whitespace Cleanup) — Removed trailing spaces in Markdown headers:**
   - **What changed:** Replaced two-space trailing hard line breaks with blank-line paragraph breaks in `README.md`, `docs/development/development-setup.md`, and `docs/development/testing-strategy.md`, then updated `READFIRST.md` last.
   - **Tests/Checks performed:** `python -m unittest discover -s tests -v`, `git diff --check`, `git diff --cached --check`, `git status --short`, and `git ls-files | Select-String "__pycache__|\.pyc$"`.
@@ -376,7 +386,17 @@ Do not treat unconfirmed items as implemented.
 ## 22. Testing and validation
 
 - **Unit tests (`2026-12-02`):**
-  - `python -m unittest discover -s tests -v` -> `Ran 17 tests`, `OK` (mocked API responses covering `build_search_url` filters, `--type` non-empty results, `URLError`, `TimeoutError`, `404`, `ok: false`, invalid/empty CLI arguments, bad JSON, and malformed fields).
+  - `python -m unittest discover -s tests -v` -> `Ran 29 tests`, `OK` (mocked API responses covering `normalize_agent`, keyword ranking, substring avoidance, tie-breaking, `--primary-type`, `build_search_url` filters, `URLError`, `TimeoutError`, `404`, `ok: false`, invalid/empty CLI arguments, bad JSON, and malformed fields).
+- **Agent identifier normalization live validation (`2026-12-02`):**
+  - `python scripts/search.py "testing" --agent "Antigravity"` -> `exit code 0`, `3 of 3` (matches `agent=antigravity`).
+  - `python scripts/search.py "testing" --agent "Claude Code"` -> `exit code 0`, `3 of 47` (matches `agent=claude-code`).
+  - `python scripts/search.py "testing" --agent "Cursor"` -> `exit code 0`, `3 of 40` (matches `agent=cursor`).
+  - `python scripts/search.py "testing" --agent "Gemini CLI"` -> `exit code 0`, `3 of 9` (matches `agent=gemini-cli`).
+- **v0.1 Preview live & external-directory validation (`2026-12-02`):**
+  - `python scripts/search.py "React testing"` -> `exit code 0`, showed `Match Reason` (`Matched work area: Testing` / `Matched in name`).
+  - `python scripts/search.py "mcp" --type "MCP Server"` -> `exit code 0`, showed `GEO Optimizer` as `Agent Skill (also: MCP Server)`.
+  - `python scripts/search.py "mcp" --type "MCP Server" --primary-type` -> `exit code 0`, filtered to `primary_resource_type == "MCP Server"` (`7` of `10` candidates, top 3 displayed).
+  - Nested skill directory execution from temp external project (`.agents/skills/skillatlas-scout/scripts/search.py` and `details.py`) -> `exit code 0`.
 - **Phase 4 live validation (`2026-12-02`):**
   - `python scripts/search.py "testing" --agent "cursor"` -> `exit code 0`, printed top 3 of 40 results (`petrkindlmann-qa-skills`, `developersglobal-skills-agent-qa-run-review`, `testdriverai-testdriverai`; all author-declared `cursor` compatibility).
   - `python scripts/search.py "xyznonexistent" --agent "cursor"` -> `exit code 0`, printed `No resources found in SkillAtlas for "xyznonexistent".`
@@ -387,17 +407,16 @@ Do not treat unconfirmed items as implemented.
   - `python scripts/details.py "pramoddutta-qaskills"` -> `exit code 0`, printed full summary.
   - `python scripts/details.py "clickhouse-agent-skills"` -> `exit code 0`, printed full summary with `agent_compatibility`.
   - `python scripts/details.py "xyznonexistent"` -> `exit code 1`, printed `Skill "xyznonexistent" was not found in SkillAtlas (HTTP 404).`
-- **Automated unit tests:** None (`0` test files yet).
 
 See [docs/development/testing-strategy.md](docs/development/testing-strategy.md).
 
 ## 23. Deployment and release status
 
-- **Local development:** Phase 4 (`--agent`/`--type` filtering, `tests/test_scripts.py`, `README.md` setup guide, `.gitignore`) implemented locally.
-- **Local tests:** `17/17` `unittest` unit tests passed; live `--agent` and `--type` searches passed.
-- **Local commits:** Phase 1–3 committed and pushed to `origin/main`; Phase 4 changes are uncommitted in working tree.
-- **GitHub pushes:** Phase 4 not yet pushed (awaiting user review).
-- **CI results:** None configured.
+- **Local development:** v0.1 Preview improvements (`search.py` ranking & `--primary-type`, `27` tests, `SKILL.md`, `README.md`, `supported-environments.md`, `.github/workflows/ci.yml`) implemented locally.
+- **Local tests:** `29/29` `unittest` unit tests passed; live `--agent` normalization, `--type`/`--primary-type` searches, and nested skill dir checks passed.
+- **Local commits:** Phase 1–4 committed and pushed to `origin/main` (`3313f48`); v0.1 Preview improvements are uncommitted in working tree.
+- **GitHub pushes:** v0.1 Preview improvements not yet pushed (awaiting user review).
+- **CI results:** `.github/workflows/ci.yml` added locally; not yet executed on GitHub Actions.
 - **Deployment:** Not deployed (local CLI / `SKILL.md` only).
 
 See [docs/development/release-and-deployment.md](docs/development/release-and-deployment.md).

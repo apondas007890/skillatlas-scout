@@ -1,6 +1,6 @@
 # SkillAtlas Scout
 
-**Status:** Phase 4 — Filtering, Unit Tests, and Release Polish Implemented
+**Status:** Phase 4+ — Keyword Relevance, Type Filtering, CI, and Compatibility Docs
 
 **Last Updated:** 2026-12-02
 
@@ -9,7 +9,7 @@
 SkillAtlas Scout is an agent-independent AI resource discovery and recommendation assistant that connects to the main SkillAtlas catalogue.
 
 > [!NOTE]
-> Scout uses zero-dependency Python 3 scripts ([scripts/search.py](scripts/search.py), [scripts/details.py](scripts/details.py)), a root [SKILL.md](SKILL.md) skill definition, and `unittest` unit tests ([tests/test_scripts.py](tests/test_scripts.py)). CI/CD workflows are not yet configured.
+> Scout uses zero-dependency **Python 3** scripts ([scripts/search.py](scripts/search.py), [scripts/details.py](scripts/details.py)), a root [SKILL.md](SKILL.md) skill definition, and mocked `unittest` tests ([tests/test_scripts.py](tests/test_scripts.py)). Search ranking is deterministic keyword-based ranking (not semantic search).
 
 ---
 
@@ -35,80 +35,52 @@ SkillAtlas Scout bridges this gap by helping users:
 
 ---
 
-## Target AI Coding Environments (Planned)
+## Usage & Installation
 
-Scout is intended to support multiple AI coding environments, with compatibility backed by verified evidence rather than assumptions:
+### Option A: Standalone CLI
 
-- Claude Code
-- Cursor
-- Google Antigravity
-- OpenAI Codex
-- Gemini CLI
-- GitHub Copilot
-- Windsurf
-- Cline
-- Roo Code
-- OpenCode
-- Kiro
-- Aider
+Requires **Git** and **Python 3** (uses standard library only; no `pip install` required).
 
-Current compatibility evidence status for all 12 environments: **Unknown / Pending verification** (see [docs/integrations/supported-environments.md](docs/integrations/supported-environments.md)).
-
----
-
-## Planned Architecture (High-Level)
-
-- **Catalogue Integration (Planned):** Connects to the existing SkillAtlas catalogue via a controlled, read-only Worker API. No direct Cloudflare D1 database credentials or write access.
-- **Resource Efficiency (Planned):** Designed around Cloudflare Workers and D1 Free plan constraints (indexed search, limited candidate sets, selective upstream GitHub evidence retrieval, caching).
-- **Implementation Stack:** Python 3 standard library (`urllib.request`, `json`, `argparse`) + [SKILL.md](SKILL.md) (see [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md)).
-
-See [docs/architecture/system-overview.md](docs/architecture/system-overview.md) and [docs/architecture/skillatlas-integration.md](docs/architecture/skillatlas-integration.md).
-
----
-
-## Quick Start (3-Step Agent Setup)
-
-1. **Clone the repository** (requires Python 3 and Git; no `pip install` needed):
+1. **Clone the repository:**
    ```bash
    git clone https://github.com/apondas007890/skillatlas-scout.git
    cd skillatlas-scout
    ```
-2. **Verify the search CLI works locally:**
+2. **Search the SkillAtlas catalogue** (bounded 10-candidate window, deterministic whole-token keyword ranking, top 3 returned):
    ```bash
    python scripts/search.py "testing" --agent "cursor"
+   python scripts/search.py "mcp" --type "MCP Server" --primary-type
    ```
-3. **Add `SKILL.md` to your AI coding agent:**
-   - Point your agent's skill/instruction loader to [SKILL.md](SKILL.md) (or copy this repository into your agent's skills directory, depending on your environment).
-   - Once loaded, ask your agent what you want to accomplish; it will use `scripts/search.py` and `scripts/details.py` in read-only discovery mode.
+   - `--type` filters by associated `resource_types`. Add `--primary-type` to require an exact `primary_resource_type` match (applied client-side to the bounded candidate set).
+3. **Fetch full details for a specific resource ID:**
+   ```bash
+   python scripts/details.py "petrkindlmann-qa-skills"
+   ```
 
-### Example Terminal Output
+### Option B: AI Agent Skill
 
-Captured output from `python scripts/search.py "testing" --agent "cursor"`:
+Copying `SKILL.md` alone is **insufficient** — you must include both `SKILL.md` and the complete `scripts/` directory:
 
 ```text
-SkillAtlas Scout results for "testing" (showing 3 of 40):
-
-1. Qa Skills (id: petrkindlmann-qa-skills)
-   URL: https://github.com/petrkindlmann/qa-skills
-   Resource Type: Agent Skill
-   Capability: Browser & workflow automation
-   Best For: Works with: claude-code, codex, cursor, gemini-cli; Key topics: agent-skills, agentskills, ai-agents, ai-testing, ci-cd
-   Trust Level: Repo Signals only (not independently hands-on tested) — Evaluated from upstream repository signals (308 stars, MIT license) and https://raw.githubusercontent.com/petrkindlmann/qa-skills/HEAD/README.md. Not independently hands-on tested.
-
-2. agent-qa run review (id: developersglobal-skills-agent-qa-run-review)
-   URL: https://github.com/DevelopersGlobal/ai-agent-skills/tree/main/skills/agent-qa-run-review
-   Resource Type: Agent Skill
-   Capability: Agent memory & context
-   Best For: Evaluating agent-qa run review for agent memory & context workflows; Supporting Frontend and UI/UX Design tasks
-   Trust Level: Repo Signals only (not independently hands-on tested) — Evaluated from upstream repository signals (unknown license) and https://raw.githubusercontent.com/DevelopersGlobal/ai-agent-skills/HEAD/skills/agent-qa-run-review/SKILL.md. Not independently hands-on tested.
-
-3. Testdriverai (id: testdriverai-testdriverai)
-   URL: https://github.com/testdriverai/testdriverai
-   Resource Type: Agent Skill
-   Capability: Agent workflow skills
-   Best For: Works with: claude-code, codex; Key topics: agent, agent-skills, agentic-coding, ai, ai-agent
-   Trust Level: Repo Signals only (not independently hands-on tested) — Evaluated from upstream repository signals (342 stars, Unknown license) and https://raw.githubusercontent.com/testdriverai/testdriverai/HEAD/README.md. Not independently hands-on tested.
+<agent-skills-dir>/skillatlas-scout/
+├── SKILL.md
+└── scripts/
+    ├── _client.py
+    ├── search.py
+    └── details.py
 ```
+
+Documented project-level / user-level skill paths (from official environment docs; see [docs/integrations/supported-environments.md](docs/integrations/supported-environments.md)):
+
+- **Google Antigravity:** `.agents/skills/skillatlas-scout/` (workspace) or `~/.gemini/config/` (global)
+- **Claude Code:** `.claude/skills/skillatlas-scout/` (project) or `~/.claude/skills/skillatlas-scout/` (personal)
+- **Cursor:** `.cursor/skills/skillatlas-scout/` or `.agents/skills/skillatlas-scout/` (project); `~/.cursor/skills/skillatlas-scout/` (global)
+- **OpenAI Codex:** `.agents/skills/skillatlas-scout/` or `.codex/skills/skillatlas-scout/` (repo); `~/.codex/skills/skillatlas-scout/` (user)
+
+> [!IMPORTANT]
+> Official format support does **not** prove Scout has been live-tested end-to-end inside each agent. The remaining 8 target environments (Gemini CLI, GitHub Copilot, Windsurf, Cline, Roo Code, OpenCode, Kiro, Aider) are currently **Pending verification**.
+
+Once installed, ask your agent to discover tools or skills for a task (e.g., *"Use skillatlas-scout to find Playwright browser automation skills for Cursor"*). `SKILL.md` instructs the agent to resolve `scripts/` relative to the installed skill directory and operate in read-only discovery mode.
 
 ---
 
@@ -119,9 +91,10 @@ SkillAtlas Scout results for "testing" (showing 3 of 40):
 | Repository & Documentation Structure | **Confirmed / Active** |
 | Core Architecture & Tech Stack | **Confirmed** (Python 3 stdlib + `SKILL.md`; see [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md)) |
 | SkillAtlas API Contract | **Confirmed** (`GET /api/skills` & `GET /api/skills/:id` inspected `2026-12-02`) |
-| Scout Implementation (`scripts/search.py`, `scripts/details.py`, `SKILL.md`) | **Implemented & Validated** |
-| Automated Unit Tests (`tests/test_scripts.py`) | **Implemented (`unittest`)** |
-| CI/CD | **Not started** |
+| Search Relevance & Type Filtering | **Implemented** (deterministic keyword ranking + `--agent`, `--type`, `--primary-type`) |
+| Automated Unit Tests (`tests/test_scripts.py`) | **Implemented** (`27` mocked `unittest` tests) |
+| CI/CD (`.github/workflows/ci.yml`) | **Added** (pending GitHub Actions run) |
+| Agent Compatibility Evidence | **4** official docs verified (live agent workflows not yet tested); **8** pending verification |
 | License | **Confirmed (MIT)** — [LICENSE](LICENSE) |
 
 For the full internal handover and status report, see [READFIRST.md](READFIRST.md).
@@ -146,4 +119,4 @@ For the full internal handover and status report, see [READFIRST.md](READFIRST.m
 
 ## Contributing
 
-Contributions are welcome once the foundation and architecture decisions are established. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [READFIRST.md](READFIRST.md) before opening a pull request.
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [READFIRST.md](READFIRST.md) before opening a pull request.
