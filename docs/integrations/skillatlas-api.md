@@ -1,40 +1,138 @@
 # SkillAtlas API Integration
 
-**Status:** `Unknown` (API contract not yet inspected)  
+**Status:** `Confirmed` (Live read-only `/api/skills` endpoint inspected on `2026-12-02`)  
 **Last Updated:** 2026-12-02
 
 ---
 
 ## 1. Integration Mandate (Confirmed)
 
-- **Source of Truth:** Scout must query the existing SkillAtlas catalogue rather than maintaining a separate catalogue.
+- **Source of Truth:** Scout queries the existing SkillAtlas catalogue rather than maintaining a separate catalogue.
 - **Access Mode:** Controlled, **read-only** HTTP API served by SkillAtlas (Cloudflare Workers + D1).
 - **Forbidden:** Direct production D1 database credentials or write/mutation access.
 
 ---
 
-## 2. API Contract Status: Unknown
+## 2. Confirmed API Contract
 
-The SkillAtlas Worker API has **not yet been inspected** from this repository. The following details are currently **Unknown** and must be confirmed before implementing any API client:
+### Base URL & Endpoint
 
-- Base URL(s) (production / staging / local dev).
-- Available read-only endpoints (e.g., search, filter, get-by-id, categories/tags).
-- Query parameters, pagination, and sorting capabilities.
-- Response JSON schemas and field definitions.
-- Authentication requirements (public read-only vs. API key / bearer token).
-- Rate limits, cache headers (`ETag`, `Cache-Control`), and error formats.
+- **Base URL:** `https://skillatlas.apondas007890.workers.dev`
+- **Search / List Endpoint:** `GET /api/skills`
+- **Authentication:** None observed for public read-only `GET /api/skills` queries.
+- **Required Client Header Note:** Requests using Python's default `Python-urllib/*` `User-Agent` returned `HTTP 403 Forbidden` from Cloudflare during inspection (`2026-12-02`). Clients **must** send an explicit `User-Agent` header (e.g., `SkillAtlas-Scout/0.1`).
+- **Response Headers Observed:**
+  - `Content-Type: application/json`
+  - `Access-Control-Allow-Origin: *`
+  - `Access-Control-Allow-Methods: GET, POST, OPTIONS`
+  - `Server: cloudflare`
+  - *(No `Cache-Control` or `ETag` header was returned in the inspected response.)*
 
-> [!IMPORTANT]
-> Do not invent or assume SkillAtlas API endpoints, parameters, or response fields. Inspect the actual SkillAtlas API first and document the confirmed contract here.
+### Query Parameters (`GET /api/skills`)
+
+| Parameter | Type | Observed Behaviour | Example |
+| :--- | :--- | :--- | :--- |
+| `q` | `string` | Full-text / keyword search across resource fields (returns `match_reason`) | `q=database` |
+| `limit` | `integer` | Maximum number of items returned in `skills` | `limit=3` |
+| `offset` | `integer` | Pagination offset into matching results | `offset=1` |
+| `category` | `string` | Filters by category slug (e.g., `research`, `devops`) | `category=research` |
+
+*(Other endpoints, max `limit` caps, and rate-limit thresholds remain `Unknown` until inspected.)*
 
 ---
 
-## 3. Cloudflare Free Plan Design Rules
+## 3. Response JSON Schema (`GET /api/skills`)
 
-When designing client calls against the confirmed API:
+### Top-Level Envelope
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `ok` | `boolean` | `true` when the request succeeded |
+| `total` | `integer` | Total matching records in the catalogue |
+| `count` | `integer` | Number of records returned in this page (`skills.length`) |
+| `skills` | `array<object>` | List of matching resource objects |
+
+### Skill / Resource Object Fields (Observed)
+
+| Field | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | `string` | Unique slug identifier |
+| `name` | `string` | Display name |
+| `source` | `string` | Upstream source URL (e.g., GitHub repo URL) |
+| `author` | `string` | Author or organization |
+| `stars` | `integer \| null` | Upstream star count (may be `null`) |
+| `license` | `string` | License name or `"unknown"` |
+| `source_type` | `string` | e.g., `"github"` |
+| `last_pushed` | `string` | Last upstream push date/string |
+| `description` | `string` | Resource description |
+| `clean_description` | `string` | Normalized description |
+| `what_it_does` | `string` | Capability summary |
+| `best_for` | `array<string>` | Recommended use cases |
+| `verdict` | `string` | Evaluation summary (e.g., upstream signals vs. hands-on testing) |
+| `limitations` | `array<string>` | Documented limitations |
+| `risk` | `string` | Risk notes (may be `""`) |
+| `installation` | `string` | Installation notes (may be `""`) |
+| `notes` | `string` | Additional notes (may be `""`) |
+| `primary_category` | `string` | Primary category slug |
+| `categories` | `array<string>` | Category slugs |
+| `tags` | `array<string>` | Keyword tags |
+| `compatible_agents` | `array<string>` | Agent slugs (may be empty `[]`) |
+| `agent_compatibility` | `array<object>` | Structured compatibility entries (`{ agent, evidence, relation }`) |
+| `primary_resource_type` | `string` | e.g., `"Agent Skill"` |
+| `resource_types` | `array<string>` | All applicable resource types |
+| `primary_capability` | `string` | High-level capability label |
+| `work_areas` | `array<string>` | Work areas (e.g., `"Backend"`, `"Research"`) |
+| `environments` | `array<string>` | Target environments |
+| `access_methods` | `array<string>` | How the resource is accessed |
+| `usage_model` | `string` | Usage model description |
+| `model_compatibility` | `string` | Model compatibility or `"Unknown"` |
+| `related_skills` | `array<string>` | Related skill IDs |
+| `quality` | `integer` | Numeric quality score |
+| `status` | `string` | Quality status (e.g., `"excellent"`, `"good"`) |
+| `tested` | `boolean` | Whether independently hands-on tested (`true` / `false`) |
+| `featured` | `boolean` | Whether featured |
+| `security` / `security_status` | `string` | Security verification status (e.g., `"unverified"`) |
+| `skill_path` | `string` | Catalogue file path |
+| `added` / `last_reviewed` | `string` | ISO dates (`YYYY-MM-DD`) |
+| `match_reason` | `string` | Search match snippet (present on `q` searches) |
+
+---
+
+## 4. Example Request and Response (Observed `2026-12-02`)
+
+Request:
+```text
+GET https://skillatlas.apondas007890.workers.dev/api/skills?q=database&limit=3
+User-Agent: SkillAtlas-Scout/0.1
+```
+
+Truncated example response:
+```json
+{
+  "ok": true,
+  "total": 12,
+  "count": 3,
+  "skills": [
+    {
+      "id": "scientific-agent-skills",
+      "name": "Scientific Agent Skills",
+      "source": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "primary_resource_type": "Agent Skill",
+      "primary_capability": "Scientific & data research",
+      "best_for": [
+        "Bioinformatics, chemistry, genomics, and medical literature workflows"
+      ],
+      "tested": false,
+      "verdict": "Evaluated from upstream repository signals (58,579 stars, MIT license) and https://raw.githubusercontent.com/K-Dense-AI/scientific-agent-skills/HEAD/README.md. Not independently hands-on tested."
+    }
+  ]
+}
+```
+
+---
+
+## 5. Cloudflare Free Plan Design Rules
 
 - Never fetch the entire catalogue per user request.
-- Use indexed search/filter parameters with small page limits.
-- Fetch full item details only for shortlisted candidates.
-- Respect HTTP caching headers and cache reusable metadata locally where appropriate.
+- Use indexed search/filter parameters (`q`, `category`) with small `limit` values (e.g., `limit=3`).
 - Avoid generating unnecessary Worker requests or D1 reads.

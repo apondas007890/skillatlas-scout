@@ -1,13 +1,13 @@
 # SkillAtlas Scout
 
-**Status:** Documentation Foundation (Pre-Implementation)  
+**Status:** Phase 2 Core Search Script & `SKILL.md` Implemented  
 **Last Updated:** 2026-12-02  
 **Repository:** https://github.com/apondas007890/skillatlas-scout
 
 SkillAtlas Scout is an agent-independent AI resource discovery and recommendation assistant that connects to the main SkillAtlas catalogue.
 
 > [!NOTE]
-> This repository is currently in the **documentation foundation phase**. No application source code, runtime dependencies, or automated tests have been implemented yet.
+> Phase 2 implements the zero-dependency Python 3 search script ([scripts/search.py](scripts/search.py)), the agent skill definition ([SKILL.md](SKILL.md)), and the verified read-only SkillAtlas API contract. Automated unit test suites and CI/CD are not yet configured.
 
 ---
 
@@ -68,12 +68,12 @@ See [docs/architecture/system-overview.md](docs/architecture/system-overview.md)
 
 | Area | Status |
 | :--- | :--- |
-| Repository & Documentation Structure | **Confirmed / In Progress** |
-| Core Architecture & Tech Stack | **Not yet decided** |
-| SkillAtlas API Contract | **Unknown (Pending inspection)** |
-| Scout Implementation | **Not started** |
+| Repository & Documentation Structure | **Confirmed / Active** |
+| Core Architecture & Tech Stack | **Confirmed for Phase 2** (Python 3 stdlib + `SKILL.md`; see [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md)) |
+| SkillAtlas API Contract | **Confirmed** (`GET /api/skills` inspected `2026-12-02`) |
+| Scout Implementation (`scripts/search.py`, `SKILL.md`) | **Implemented & Validated** |
 | Automated Tests & CI/CD | **Not started** |
-| License | **Not yet decided (Pending owner approval)** |
+| License | **Confirmed (MIT)** — [LICENSE](LICENSE) |
 
 For the full internal handover and status report, see [READFIRST.md](READFIRST.md).
 

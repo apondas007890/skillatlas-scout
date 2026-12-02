@@ -10,12 +10,14 @@ No historical releases exist; the project is currently in the pre-implementation
 ## [Unreleased]
 
 ### Added
+- Added MIT [LICENSE](LICENSE).
+- Implemented read-only SkillAtlas search CLI (`scripts/search.py`) using Python 3 standard library (`urllib.request`, `json`).
+- Created root [SKILL.md](SKILL.md) with agent instructions for clarification, search execution, result formatting, and discovery-only safety.
+- Added [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md) recording the Python 3 + `SKILL.md` delivery decision.
 - Initialized local Git repository on branch `main`.
 - Established root project documentation: `READFIRST.md`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`.
-- Established structured documentation under `docs/`:
-  - `docs/architecture/` (`system-overview.md`, `skillatlas-integration.md`, `data-flow.md`, `agent-compatibility.md`, `security-and-permissions.md`)
-  - `docs/product/` (`product-vision.md`, `interaction-and-clarification.md`, `recommendation-and-ranking.md`)
-  - `docs/integrations/` (`skillatlas-api.md`, `upstream-evidence.md`, `supported-environments.md`)
-  - `docs/development/` (`development-setup.md`, `coding-standards.md`, `testing-strategy.md`, `release-and-deployment.md`, `tooling-and-skills.md`)
-  - `docs/decisions/` (`README.md`, `ADR-001-documentation-first-and-read-only-boundary.md`)
-  - `docs/audit/` (`initial-repository-audit.md`)
+- Established structured documentation under `docs/`.
+
+### Changed
+- Updated [docs/integrations/skillatlas-api.md](docs/integrations/skillatlas-api.md) with the verified live `GET /api/skills` contract, query parameters (`q`, `limit`, `offset`, `category`), `User-Agent` requirement, and JSON schema.
+- Updated [docs/development/tooling-and-skills.md](docs/development/tooling-and-skills.md), [README.md](README.md), and [READFIRST.md](READFIRST.md) to reflect Phase 2 implementation and API verification.

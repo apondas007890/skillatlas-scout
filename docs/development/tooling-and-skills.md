@@ -22,6 +22,9 @@ This document tracks **development tooling** used to build and maintain SkillAtl
 | **Git** | CLI tool | `2.55.0.windows.4` | https://git-scm.com/ | Version control | Initial repository setup (`2026-12-02`) | Initialized local `main` branch and configured `origin` remote | Yes | Local repo only; not yet pushed to GitHub |
 | **PowerShell (`pwsh`)** | CLI / Shell | `Unknown` (Windows host shell) | `Unknown` | Running local inspection and verification commands | Initial repository inspection & link verification (`2026-12-02`) | Executed directory, git, and tool-version checks | Yes | — |
 
+| **Python** | Runtime / CLI | `3.14.7` | https://www.python.org/ | Core search script runtime (`scripts/search.py`) and doc link validation | Phase 1 link check & Phase 2 `scripts/search.py` (`2026-12-02`) | Zero-dependency HTTP client (`urllib.request`, `json`) and CLI execution | Yes | Requires explicit `User-Agent` header for Cloudflare-fronted SkillAtlas API |
+| **SkillAtlas Read-Only Worker API** | External API | `Unknown` (live `GET /api/skills`) | https://skillatlas.apondas007890.workers.dev/api/skills | Live catalogue search endpoint | Phase 2 API inspection & validation (`2026-12-02`) | Provides structured resource metadata (`ok`, `total`, `count`, `skills`) | Yes | Blocks default `Python-urllib/*` `User-Agent` with `HTTP 403` |
+
 ---
 
 ## 2. Installed on Machine (Not Yet Used by Project)
@@ -29,7 +32,6 @@ This document tracks **development tooling** used to build and maintain SkillAtl
 The following tools were detected on the development machine during inspection (`2026-12-02`), but have **not** been used to build Scout yet:
 
 - **Node.js** (`v24.21.0`) and **npm** (`11.19.0`)
-- **Python** (`3.14.7`)
 
 *(Other agent skills exist in the local IDE environment but were not invoked during this task and are intentionally omitted.)*
 

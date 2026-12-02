@@ -17,9 +17,9 @@
 | Repository URL | https://github.com/apondas007890/skillatlas-scout |
 | Main ecosystem | SkillAtlas |
 | Project type | AI resource discovery and recommendation assistant |
-| Current status | Initial documentation and project setup (`Pre-Implementation`) |
+| Current status | Phase 2 — Core search script (`scripts/search.py`) and `SKILL.md` implemented; API verified |
 | Main catalogue | Existing SkillAtlas catalogue |
-| Primary integration | SkillAtlas read-only API (`Unknown` / to be confirmed) |
+| Primary integration | SkillAtlas read-only API (`Confirmed`: `GET /api/skills`) |
 
 ## 2. What is SkillAtlas Scout?
 
@@ -256,7 +256,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 
 ## 14. Repository structure
 
-**Status:** Verified against workspace on `2026-12-02` (`25` Markdown files; no `src/`, `tests/`, `package.json`, `pyproject.toml`, `.github/`, or `LICENSE`).
+**Status:** Verified against workspace on `2026-12-02` (`27` Markdown files including `SKILL.md` and `ADR-002`; `LICENSE`; `scripts/search.py`; no `tests/`, `package.json`, `pyproject.toml`, or `.github/`).
 
 | Location | Purpose | Current Files |
 | :--- | :--- | :--- |
@@ -266,28 +266,31 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution instructions | Present |
 | [CHANGELOG.md](CHANGELOG.md) | Change history | Present |
 | [SECURITY.md](SECURITY.md) | Security reporting | Present |
+| [LICENSE](LICENSE) | MIT License | Present |
+| [SKILL.md](SKILL.md) | Agent skill instructions | Present |
+| `scripts/` | Core execution scripts | [search.py](scripts/search.py) |
 | `docs/architecture/` | Technical architecture | [system-overview.md](docs/architecture/system-overview.md), [skillatlas-integration.md](docs/architecture/skillatlas-integration.md), [data-flow.md](docs/architecture/data-flow.md), [agent-compatibility.md](docs/architecture/agent-compatibility.md), [security-and-permissions.md](docs/architecture/security-and-permissions.md) |
 | `docs/product/` | Product behaviour and requirements | [product-vision.md](docs/product/product-vision.md), [interaction-and-clarification.md](docs/product/interaction-and-clarification.md), [recommendation-and-ranking.md](docs/product/recommendation-and-ranking.md) |
 | `docs/integrations/` | External integrations | [skillatlas-api.md](docs/integrations/skillatlas-api.md), [upstream-evidence.md](docs/integrations/upstream-evidence.md), [supported-environments.md](docs/integrations/supported-environments.md) |
 | `docs/development/` | Development and testing | [development-setup.md](docs/development/development-setup.md), [coding-standards.md](docs/development/coding-standards.md), [testing-strategy.md](docs/development/testing-strategy.md), [release-and-deployment.md](docs/development/release-and-deployment.md), [tooling-and-skills.md](docs/development/tooling-and-skills.md) |
-| `docs/decisions/` | Architecture decisions | [README.md](docs/decisions/README.md), [ADR-001](docs/decisions/ADR-001-documentation-first-and-read-only-boundary.md) |
+| `docs/decisions/` | Architecture decisions | [README.md](docs/decisions/README.md), [ADR-001](docs/decisions/ADR-001-documentation-first-and-read-only-boundary.md), [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md) |
 | `docs/audit/` | Audits and findings | [initial-repository-audit.md](docs/audit/initial-repository-audit.md) |
 
 ## 15. Technology stack
 
 | Component | Current status |
 | :--- | :--- |
-| Programming language | `Not yet decided` |
-| Runtime | `Not yet decided` (local machine has `node v24.21.0`, `Python 3.14.7` installed) |
-| AI integration | `Not yet decided` |
-| SkillAtlas API | `Unknown` (to be inspected) |
-| Database access | `Planned` through read-only API |
-| Cloudflare integration | `Planned`; exact contract to be verified |
+| Programming language | `Confirmed` (Phase 2): Python 3 (`urllib.request`, `json`, zero external dependencies) |
+| Runtime | `Confirmed` (Phase 2): Python `3.14.7` |
+| AI integration | `Confirmed` (Phase 2): Root `SKILL.md` agent skill instructions |
+| SkillAtlas API | `Confirmed`: `GET https://skillatlas.apondas007890.workers.dev/api/skills` (`q`, `limit`, `offset`, `category`) |
+| Database access | `Confirmed`: Read-only through SkillAtlas Worker API (no direct D1 access) |
+| Cloudflare integration | `Confirmed` (API consumer); requires explicit `User-Agent` header |
 | GitHub evidence retrieval | `Planned` |
 | Testing framework | `Not yet decided` |
 | CI/CD | `Not yet decided` |
 
-Do not select technologies just to fill this table. Record actual versions and dependencies after they are selected and implemented. See [docs/development/development-setup.md](docs/development/development-setup.md).
+See [docs/development/development-setup.md](docs/development/development-setup.md) and [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md).
 
 ## 16. Development skills and tools used
 
@@ -295,11 +298,12 @@ Development tooling is strictly separated from the resources Scout recommends to
 
 | Tool / Skill | Type | Version / Source | Used In |
 | :--- | :--- | :--- | :--- |
-| **Antigravity AI Coding Agent** (Gemini 4 Hydrogen Medium) | Development tool / AI agent | `Unknown` (session runtime) | Initial repository inspection and documentation setup (`2026-12-02`) |
+| **Antigravity AI Coding Agent** (Gemini 4 Hydrogen Medium) | Development tool / AI agent | `Unknown` (session runtime) | Phase 1 documentation & Phase 2 API inspection/implementation (`2026-12-02`) |
 | **documentation-and-adrs** | Agent skill | Local plugin (`C:\Users\apondas007890\.gemini\config\plugins\agent-skills\skills\documentation-and-adrs\SKILL.md`) | ADR structure and documentation standards (`2026-12-02`) |
-| **Git** | CLI tool | `2.55.0.windows.4` | Local repository initialization (`2026-12-02`) |
+| **Git** | CLI tool | `2.55.0.windows.4` | Local repository initialization & status checks (`2026-12-02`) |
 | **PowerShell (`pwsh`)** | CLI / Shell | `Unknown` (Windows host shell) | Workspace inspection and validation commands (`2026-12-02`) |
-| **Python** | CLI / Script runner | `3.14.7` | Markdown link verification script (`2026-12-02`) |
+| **Python** | Runtime / CLI | `3.14.7` | Markdown link verification & `scripts/search.py` (`2026-12-02`) |
+| **SkillAtlas Read-Only Worker API** | External API | Live `GET /api/skills` | Phase 2 API inspection & live search validation (`2026-12-02`) |
 
 Pre-`2026-12-02` development history: `Unknown` / None. Full ledger: [docs/development/tooling-and-skills.md](docs/development/tooling-and-skills.md).
 
@@ -307,78 +311,69 @@ Pre-`2026-12-02` development history: `Unknown` / None. Full ledger: [docs/devel
 
 ### Confirmed
 
-- The project name is **SkillAtlas Scout** (`skillatlas-scout`).
-- Scout is intended to recommend AI resources as a discovery-only assistant.
-- It is part of the SkillAtlas ecosystem and must use the existing SkillAtlas catalogue via a read-only API.
+- The project name is **SkillAtlas Scout** (`skillatlas-scout`), licensed under **MIT** ([LICENSE](LICENSE)).
+- Scout is a discovery-only assistant connected to the SkillAtlas read-only Worker API (`GET /api/skills`, verified `2026-12-02`).
+- Core search CLI ([scripts/search.py](scripts/search.py)) and agent skill ([SKILL.md](SKILL.md)) are implemented and validated against the live API.
+- [ADR-001](docs/decisions/ADR-001-documentation-first-and-read-only-boundary.md) and [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md) are `Accepted`.
 - It targets 12 AI coding environments (compatibility evidence `Pending verification`).
-- It must ask clarification questions when necessary.
 - It must never install or execute resources without explicit user permission.
-- The main SkillAtlas catalogue uses Cloudflare Workers and D1 on a Free plan.
-- Initial documentation foundation (`25` Markdown files) and local Git initialization (`main` branch, `0` commits) are complete.
-- [ADR-001](docs/decisions/ADR-001-documentation-first-and-read-only-boundary.md) is `Accepted`.
 
 ### Not yet confirmed
 
-- Final programming language and runtime.
-- Final AI integration approach.
-- Actual SkillAtlas API contract and authentication.
-- Exact recommendation implementation and ranking algorithm.
-- Caching strategy and supported integration formats.
-- Test framework, CI/CD, and deployment process.
-- Repository `LICENSE` (requires owner approval).
+- Automated unit test suite and CI/CD pipeline.
+- Compatibility evidence for all 12 target AI coding environments.
+- Additional SkillAtlas API endpoints beyond `GET /api/skills` (if any).
+- Local caching strategy and multi-turn ranking weights beyond API search order.
 
-Do not treat these items as implemented.
+Do not treat unconfirmed items as implemented.
 
 ## 18. Completed work
 
-- **`2026-12-02` — Initial repository audit, local Git initialization, and documentation foundation:**
-  - **What changed:** Inspected empty workspace; initialized local Git repo on `main` with `origin` remote (not committed or pushed); created root docs (`READFIRST.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SECURITY.md`) and `docs/` hierarchy (`architecture/`, `product/`, `integrations/`, `development/`, `decisions/`, `audit/`).
-  - **Tests/Checks performed:** Python verification script checking all `25` Markdown files and `99` relative links; verified `LICENSE` does not exist; checked `git status`.
-  - **Results:** `99/99` relative links resolved; `0` broken links; `LICENSE exists: False`; `25` untracked files on `main`.
-  - **Documentation updated:** All initial documentation files, `CHANGELOG.md`, and `READFIRST.md`.
+- **`2026-12-02` (Phase 2) — API inspection, MIT License, `scripts/search.py`, and `SKILL.md`:**
+  - **What changed:** Added MIT [LICENSE](LICENSE); inspected live `GET https://skillatlas.apondas007890.workers.dev/api/skills` (`q`, `limit`, `offset`, `category`, JSON schema, `User-Agent` requirement); implemented `scripts/search.py` (Python 3 stdlib `urllib.request`); created root `SKILL.md`; added `ADR-002`; updated `docs/integrations/skillatlas-api.md`, `docs/development/tooling-and-skills.md`, `README.md`, `CHANGELOG.md`, and `READFIRST.md`.
+  - **Tests/Checks performed:** `python scripts/search.py "testing"`, `python scripts/search.py "xyznonexistent"`, `python scripts/search.py ""`, and Markdown link verification.
+  - **Results:** `"testing"` returned top 3 of 81 results (`exit code 0`); `"xyznonexistent"` handled 0 results cleanly (`exit code 0`); `""` printed usage to stderr (`exit code 1`).
+- **`2026-12-02` (Phase 1) — Initial repository audit, local Git initialization, and documentation foundation:**
+  - **What changed:** Inspected empty workspace; initialized local Git repo on `main`; created root governance docs and `docs/` hierarchy.
+  - **Results:** `99/99` relative links resolved; `0` broken links.
 
 ## 19. Current work
 
-`No active development task.` (Documentation foundation task completed on `2026-12-02`; awaiting owner review, license decision, commit/push approval, and SkillAtlas API inspection.)
+`No active development task.` (Phase 2 completed on `2026-12-02`; awaiting user review before committing/pushing.)
 
 ## 20. Known issues and limitations
 
 | Description | Impact | Related Files | Status | Proposed Resolution |
 | :--- | :--- | :--- | :--- | :--- |
-| SkillAtlas Worker API contract is uninspected | Blocks API client design and implementation | [docs/integrations/skillatlas-api.md](docs/integrations/skillatlas-api.md) | `Open` | Inspect SkillAtlas API endpoints, auth, and schemas |
+| Cloudflare returns `HTTP 403` for Python's default `Python-urllib/*` `User-Agent` | Default `urllib.request` calls without a custom header fail | [scripts/search.py](scripts/search.py), [docs/integrations/skillatlas-api.md](docs/integrations/skillatlas-api.md) | `Mitigated` | `scripts/search.py` sends `User-Agent: SkillAtlas-Scout/0.1` |
 | Compatibility for all 12 AI environments is unverified | Cannot make evidence-backed compatibility claims | [docs/integrations/supported-environments.md](docs/integrations/supported-environments.md) | `Open` | Research and verify each environment's actual features |
-| No `LICENSE` file exists | Legal terms for contributors/users are undefined | Root directory | `Open` | Owner to select and approve a license |
-| No automated tests, linter, or CI/CD | Manual verification only | [docs/development/testing-strategy.md](docs/development/testing-strategy.md) | `Open` | Set up after implementation stack is chosen |
+| No automated unit test suite or CI/CD | Manual CLI and link validation only | [docs/development/testing-strategy.md](docs/development/testing-strategy.md) | `Open` | Add `unittest`/`pytest` suite and GitHub Actions |
 | `gh` CLI is not installed locally | GitHub CLI automation unavailable locally | [docs/development/development-setup.md](docs/development/development-setup.md) | `Open` | Optional; use Git or install `gh` if needed |
 
 ## 21. Pending decisions
 
-1. **Repository License:** Select an approved `LICENSE` for `skillatlas-scout`.
-2. **Initial Commit & Push:** Approve committing the documentation foundation and pushing to `origin/main`.
-3. **Programming Language & Runtime:** Choose implementation stack (e.g., TypeScript/Node.js, Python, or Cloudflare Worker).
-4. **Delivery Form Factor & AI Integration:** Decide how Scout runs (MCP server, CLI, service, etc.).
-5. **SkillAtlas API Authentication & Contract:** Confirm how Scout authenticates and queries the read-only API.
-6. **Recommendation Evaluation Weights & Caching Approach:** Define scoring and TTL/caching strategy.
+1. **Commit & Push Phase 2 Changes:** User review and approval to commit and push to `origin/main`.
+2. **Automated Testing Framework & CI/CD:** Choose `unittest` vs. `pytest` and GitHub Actions setup.
+3. **Caching & Multi-Factor Ranking:** Decide whether to add local response caching and custom re-ranking beyond `GET /api/skills` results.
 
 ## 22. Testing and validation
 
-- **Automated code tests:** None (`0` source files, no test runner configured).
-- **Documentation validation (`2026-12-02`):**
-  - Ran Python link-check script across all `25` Markdown files: `99` relative links checked, `99` resolved, `0` broken.
-  - Verified `LICENSE` does not exist (`False`).
-  - Verified `git status` on `main` (`0` commits, all `25` files untracked, nothing pushed).
+- **Phase 2 live validation (`2026-12-02`):**
+  - `python scripts/search.py "testing"` -> `exit code 0`, printed top 3 of 81 results (`Qaskills`, `Qa Skills`, `Awesome Qa Skills`).
+  - `python scripts/search.py "xyznonexistent"` -> `exit code 0`, printed `No resources found in SkillAtlas for "xyznonexistent".`
+  - `python scripts/search.py ""` -> `exit code 1`, printed `Usage: python scripts/search.py "<query>"`.
+- **Automated unit tests:** None (`0` test files yet).
 
 See [docs/development/testing-strategy.md](docs/development/testing-strategy.md).
 
 ## 23. Deployment and release status
 
-- **Local development:** Documentation only.
-- **Local tests:** Scripted Markdown link check passed (`99/99`); no code tests exist.
-- **Local commits:** `0` commits.
-- **GitHub pushes:** None (not pushed).
+- **Local development:** Phase 2 (`scripts/search.py` + `SKILL.md`) implemented locally.
+- **Local tests:** Live API CLI validation passed (`testing`, `xyznonexistent`, `""`); no unit test suite yet.
+- **Local commits:** Phase 1 committed and pushed to `origin/main`; Phase 2 changes are uncommitted in working tree.
+- **GitHub pushes:** Phase 2 not yet pushed (awaiting user review).
 - **CI results:** None configured.
-- **Deployment:** Not deployed.
-- **Production verification:** Not applicable.
+- **Deployment:** Not deployed (local CLI / `SKILL.md` only).
 
 See [docs/development/release-and-deployment.md](docs/development/release-and-deployment.md).
 

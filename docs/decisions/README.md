@@ -22,6 +22,7 @@ Proposed → Accepted → (Superseded by ADR-XXX | Deprecated)
 | ID | Title | Status | Date |
 | :--- | :--- | :--- | :--- |
 | [ADR-001](ADR-001-documentation-first-and-read-only-boundary.md) | Documentation-First Setup, Read-Only SkillAtlas Boundary, and Discovery-Only Safety Model | Accepted | 2026-12-02 |
+| [ADR-002](ADR-002-python3-cli-and-skill-delivery.md) | Python 3 Standard-Library Search Script and SKILL.md Delivery | Accepted | 2026-12-02 |
 
 ---
 
