@@ -17,9 +17,9 @@
 | Repository URL | https://github.com/apondas007890/skillatlas-scout |
 | Main ecosystem | SkillAtlas |
 | Project type | AI resource discovery and recommendation assistant |
-| Current status | Phase 2 — Core search script (`scripts/search.py`) and `SKILL.md` implemented; API verified |
+| Current status | Phase 3 — Search (`scripts/search.py`), detail fetching (`scripts/details.py`), and multi-turn `SKILL.md` implemented |
 | Main catalogue | Existing SkillAtlas catalogue |
-| Primary integration | SkillAtlas read-only API (`Confirmed`: `GET /api/skills`) |
+| Primary integration | SkillAtlas read-only API (`Confirmed`: `GET /api/skills` and `GET /api/skills/:id`) |
 
 ## 2. What is SkillAtlas Scout?
 
@@ -256,7 +256,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 
 ## 14. Repository structure
 
-**Status:** Verified against workspace on `2026-12-02` (`27` Markdown files including `SKILL.md` and `ADR-002`; `LICENSE`; `scripts/search.py`; no `tests/`, `package.json`, `pyproject.toml`, or `.github/`).
+**Status:** Verified against workspace on `2026-12-02` (`27` Markdown files including `SKILL.md` and `ADR-002`; `LICENSE`; `scripts/_client.py`, `scripts/search.py`, `scripts/details.py`; no `tests/`, `package.json`, `pyproject.toml`, or `.github/`).
 
 | Location | Purpose | Current Files |
 | :--- | :--- | :--- |
@@ -268,7 +268,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 | [SECURITY.md](SECURITY.md) | Security reporting | Present |
 | [LICENSE](LICENSE) | MIT License | Present |
 | [SKILL.md](SKILL.md) | Agent skill instructions | Present |
-| `scripts/` | Core execution scripts | [search.py](scripts/search.py) |
+| `scripts/` | Core execution scripts | [_client.py](scripts/_client.py), [search.py](scripts/search.py), [details.py](scripts/details.py) |
 | `docs/architecture/` | Technical architecture | [system-overview.md](docs/architecture/system-overview.md), [skillatlas-integration.md](docs/architecture/skillatlas-integration.md), [data-flow.md](docs/architecture/data-flow.md), [agent-compatibility.md](docs/architecture/agent-compatibility.md), [security-and-permissions.md](docs/architecture/security-and-permissions.md) |
 | `docs/product/` | Product behaviour and requirements | [product-vision.md](docs/product/product-vision.md), [interaction-and-clarification.md](docs/product/interaction-and-clarification.md), [recommendation-and-ranking.md](docs/product/recommendation-and-ranking.md) |
 | `docs/integrations/` | External integrations | [skillatlas-api.md](docs/integrations/skillatlas-api.md), [upstream-evidence.md](docs/integrations/upstream-evidence.md), [supported-environments.md](docs/integrations/supported-environments.md) |
@@ -283,7 +283,7 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 | Programming language | `Confirmed` (Phase 2): Python 3 (`urllib.request`, `json`, zero external dependencies) |
 | Runtime | `Confirmed` (Phase 2): Python `3.14.7` |
 | AI integration | `Confirmed` (Phase 2): Root `SKILL.md` agent skill instructions |
-| SkillAtlas API | `Confirmed`: `GET https://skillatlas.apondas007890.workers.dev/api/skills` (`q`, `limit`, `offset`, `category`) |
+| SkillAtlas API | `Confirmed`: `GET /api/skills` (`q`, `limit`, `offset`, `category`) and `GET /api/skills/:id` |
 | Database access | `Confirmed`: Read-only through SkillAtlas Worker API (no direct D1 access) |
 | Cloudflare integration | `Confirmed` (API consumer); requires explicit `User-Agent` header |
 | GitHub evidence retrieval | `Planned` |
@@ -313,7 +313,7 @@ Pre-`2026-12-02` development history: `Unknown` / None. Full ledger: [docs/devel
 
 - The project name is **SkillAtlas Scout** (`skillatlas-scout`), licensed under **MIT** ([LICENSE](LICENSE)).
 - Scout is a discovery-only assistant connected to the SkillAtlas read-only Worker API (`GET /api/skills`, verified `2026-12-02`).
-- Core search CLI ([scripts/search.py](scripts/search.py)) and agent skill ([SKILL.md](SKILL.md)) are implemented and validated against the live API.
+- Core search CLI ([scripts/search.py](scripts/search.py)), detail CLI ([scripts/details.py](scripts/details.py)), shared client ([scripts/_client.py](scripts/_client.py)), and multi-turn agent skill ([SKILL.md](SKILL.md)) are implemented and validated against the live API.
 - [ADR-001](docs/decisions/ADR-001-documentation-first-and-read-only-boundary.md) and [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md) are `Accepted`.
 - It targets 12 AI coding environments (compatibility evidence `Pending verification`).
 - It must never install or execute resources without explicit user permission.
@@ -329,17 +329,19 @@ Do not treat unconfirmed items as implemented.
 
 ## 18. Completed work
 
+- **`2026-12-02` (Phase 3) — Detail-fetching CLI (`scripts/details.py`) and multi-turn `SKILL.md`:**
+  - **What changed:** Inspected live `GET /api/skills/:id` (confirmed `200` `{ok, skill, related}` and `404` `{ok: false, error}`); extracted shared `scripts/_client.py`; implemented `scripts/details.py` with graceful 404 handling; updated `scripts/search.py` to print `(id: <id>)`; updated `SKILL.md` with **Detail Fetching** and **Follow-up** rules; updated `docs/integrations/skillatlas-api.md`, `CHANGELOG.md`, and `READFIRST.md`.
+  - **Tests/Checks performed:** `python scripts/search.py "testing"`, `python scripts/details.py "pramoddutta-qaskills"`, `python scripts/details.py "clickhouse-agent-skills"`, `python scripts/details.py "xyznonexistent"`, and Markdown link check.
+  - **Results:** `search.py "testing"` (`exit code 0`, top 3 of 81); `details.py "pramoddutta-qaskills"` (`exit code 0`); `details.py "clickhouse-agent-skills"` (`exit code 0`); `details.py "xyznonexistent"` (`exit code 1`, clean 404 message).
 - **`2026-12-02` (Phase 2) — API inspection, MIT License, `scripts/search.py`, and `SKILL.md`:**
-  - **What changed:** Added MIT [LICENSE](LICENSE); inspected live `GET https://skillatlas.apondas007890.workers.dev/api/skills` (`q`, `limit`, `offset`, `category`, JSON schema, `User-Agent` requirement); implemented `scripts/search.py` (Python 3 stdlib `urllib.request`); created root `SKILL.md`; added `ADR-002`; updated `docs/integrations/skillatlas-api.md`, `docs/development/tooling-and-skills.md`, `README.md`, `CHANGELOG.md`, and `READFIRST.md`.
-  - **Tests/Checks performed:** `python scripts/search.py "testing"`, `python scripts/search.py "xyznonexistent"`, `python scripts/search.py ""`, and Markdown link verification.
-  - **Results:** `"testing"` returned top 3 of 81 results (`exit code 0`); `"xyznonexistent"` handled 0 results cleanly (`exit code 0`); `""` printed usage to stderr (`exit code 1`).
+  - **What changed:** Added MIT [LICENSE](LICENSE); inspected live `GET https://skillatlas.apondas007890.workers.dev/api/skills`; implemented `scripts/search.py`; created root `SKILL.md`; added `ADR-002`.
+  - **Results:** `"testing"` returned top 3 of 81 results (`exit code 0`); `"xyznonexistent"` handled 0 results cleanly (`exit code 0`); `""` printed usage (`exit code 1`).
 - **`2026-12-02` (Phase 1) — Initial repository audit, local Git initialization, and documentation foundation:**
   - **What changed:** Inspected empty workspace; initialized local Git repo on `main`; created root governance docs and `docs/` hierarchy.
-  - **Results:** `99/99` relative links resolved; `0` broken links.
 
 ## 19. Current work
 
-`No active development task.` (Phase 2 completed on `2026-12-02`; awaiting user review before committing/pushing.)
+`No active development task.` (Phase 3 completed on `2026-12-02`; awaiting user review before committing/pushing.)
 
 ## 20. Known issues and limitations
 
@@ -352,26 +354,27 @@ Do not treat unconfirmed items as implemented.
 
 ## 21. Pending decisions
 
-1. **Commit & Push Phase 2 Changes:** User review and approval to commit and push to `origin/main`.
+1. **Commit & Push Phase 3 Changes:** User review and approval to commit and push to `origin/main`.
 2. **Automated Testing Framework & CI/CD:** Choose `unittest` vs. `pytest` and GitHub Actions setup.
 3. **Caching & Multi-Factor Ranking:** Decide whether to add local response caching and custom re-ranking beyond `GET /api/skills` results.
 
 ## 22. Testing and validation
 
-- **Phase 2 live validation (`2026-12-02`):**
-  - `python scripts/search.py "testing"` -> `exit code 0`, printed top 3 of 81 results (`Qaskills`, `Qa Skills`, `Awesome Qa Skills`).
-  - `python scripts/search.py "xyznonexistent"` -> `exit code 0`, printed `No resources found in SkillAtlas for "xyznonexistent".`
-  - `python scripts/search.py ""` -> `exit code 1`, printed `Usage: python scripts/search.py "<query>"`.
+- **Phase 3 live validation (`2026-12-02`):**
+  - `python scripts/search.py "testing"` -> `exit code 0`, printed top 3 of 81 results with IDs (`pramoddutta-qaskills`, `petrkindlmann-qa-skills`, `naodeng-awesome-qa-skills`).
+  - `python scripts/details.py "pramoddutta-qaskills"` -> `exit code 0`, printed full summary.
+  - `python scripts/details.py "clickhouse-agent-skills"` -> `exit code 0`, printed full summary with `agent_compatibility`.
+  - `python scripts/details.py "xyznonexistent"` -> `exit code 1`, printed `Skill "xyznonexistent" was not found in SkillAtlas (HTTP 404).`
 - **Automated unit tests:** None (`0` test files yet).
 
 See [docs/development/testing-strategy.md](docs/development/testing-strategy.md).
 
 ## 23. Deployment and release status
 
-- **Local development:** Phase 2 (`scripts/search.py` + `SKILL.md`) implemented locally.
-- **Local tests:** Live API CLI validation passed (`testing`, `xyznonexistent`, `""`); no unit test suite yet.
-- **Local commits:** Phase 1 committed and pushed to `origin/main`; Phase 2 changes are uncommitted in working tree.
-- **GitHub pushes:** Phase 2 not yet pushed (awaiting user review).
+- **Local development:** Phase 3 (`scripts/details.py`, `scripts/_client.py`, `scripts/search.py`, `SKILL.md`) implemented locally.
+- **Local tests:** Live API CLI validation passed for search and details (including 404); no unit test suite yet.
+- **Local commits:** Phase 1 & Phase 2 committed and pushed to `origin/main`; Phase 3 changes are uncommitted in working tree.
+- **GitHub pushes:** Phase 3 not yet pushed (awaiting user review).
 - **CI results:** None configured.
 - **Deployment:** Not deployed (local CLI / `SKILL.md` only).
 

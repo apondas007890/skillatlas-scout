@@ -98,7 +98,31 @@
 
 ---
 
-## 4. Example Request and Response (Observed `2026-12-02`)
+## 4. Detail Endpoint: `GET /api/skills/:id` (Confirmed `2026-12-02`)
+
+- **Endpoint:** `GET /api/skills/<id>` (e.g., `GET /api/skills/pramoddutta-qaskills`)
+- **Required Header:** Explicit `User-Agent` (same Cloudflare requirement as `/api/skills`).
+
+### `200 OK` Response Schema
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `ok` | `boolean` | `true` when the resource exists |
+| `skill` | `object` | Full resource object (same fields as `/api/skills` items, without `match_reason`) |
+| `related` | `array<object>` | Related resource objects, each including a `related_reason` string |
+
+### `404 Not Found` Response Schema
+
+```json
+{
+  "ok": false,
+  "error": "Skill not found."
+}
+```
+
+---
+
+## 5. Example Request and Response (Observed `2026-12-02`)
 
 Request:
 ```text
@@ -131,7 +155,7 @@ Truncated example response:
 
 ---
 
-## 5. Cloudflare Free Plan Design Rules
+## 6. Cloudflare Free Plan Design Rules
 
 - Never fetch the entire catalogue per user request.
 - Use indexed search/filter parameters (`q`, `category`) with small `limit` values (e.g., `limit=3`).

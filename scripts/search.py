@@ -9,50 +9,15 @@ from __future__ import annotations
 import json
 import sys
 import urllib.error
-import urllib.parse
-import urllib.request
-from typing import Any
 
-API_BASE_URL = "https://skillatlas.apondas007890.workers.dev/api/skills"
+from _client import build_search_url, fetch_json, format_trust_level
+
 DEFAULT_LIMIT = 3
-REQUEST_TIMEOUT_SECONDS = 15
-USER_AGENT = "SkillAtlas-Scout/0.1"
 
 
-def fetch_skills(query: str, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
-    """Query the SkillAtlas API for resources matching `query`."""
-    params = urllib.parse.urlencode({"q": query, "limit": limit})
-    url = f"{API_BASE_URL}?{params}"
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-        payload = response.read().decode("utf-8")
-
-    data = json.loads(payload)
-    if not isinstance(data, dict):
-        raise ValueError("Unexpected API response format (expected JSON object).")
-    return data
-
-
-def format_trust_level(skill: dict[str, Any]) -> str:
-    """Summarize trust level from `tested` flag and `verdict`."""
-    tested = skill.get("tested")
-    verdict = str(skill.get("verdict") or "").strip()
-
-    if tested is True:
-        label = "Hands-on tested"
-    elif tested is False:
-        label = "Repo Signals only (not independently hands-on tested)"
-    else:
-        label = "Unknown"
-
-    if verdict:
-        return f"{label} — {verdict}"
-    return label
-
-
-def format_skill(index: int, skill: dict[str, Any]) -> str:
+def format_skill(index: int, skill: dict) -> str:
     """Format a single SkillAtlas resource into a readable text block."""
+    skill_id = str(skill.get("id") or "unknown")
     name = str(skill.get("name") or "Unknown")
     source_url = str(skill.get("source") or "Unknown")
     resource_type = str(skill.get("primary_resource_type") or "Unknown")
@@ -67,7 +32,7 @@ def format_skill(index: int, skill: dict[str, Any]) -> str:
     trust_level = format_trust_level(skill)
 
     lines = [
-        f"{index}. {name}",
+        f"{index}. {name} (id: {skill_id})",
         f"   URL: {source_url}",
         f"   Resource Type: {resource_type}",
         f"   Capability: {capability}",
@@ -80,13 +45,13 @@ def format_skill(index: int, skill: dict[str, Any]) -> str:
 def main(argv: list[str]) -> int:
     """CLI entry point for searching the SkillAtlas catalogue."""
     if len(argv) < 2 or not " ".join(argv[1:]).strip():
-        print("Usage: python scripts/search.py \"<query>\"", file=sys.stderr)
+        print('Usage: python scripts/search.py "<query>"', file=sys.stderr)
         return 2
 
     query = " ".join(argv[1:]).strip()
 
     try:
-        data = fetch_skills(query, limit=DEFAULT_LIMIT)
+        data = fetch_json(build_search_url(query, limit=DEFAULT_LIMIT))
     except urllib.error.HTTPError as exc:
         print(f"Error: SkillAtlas API returned HTTP {exc.code} ({exc.reason}).", file=sys.stderr)
         return 1
