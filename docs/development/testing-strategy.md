@@ -1,31 +1,38 @@
 # Testing Strategy
 
-**Status:** `Planned` (No tests or test runner implemented yet)  
+**Status:** `Implemented` (Unit test suite via `unittest`; CI/CD not yet configured)
+
 **Last Updated:** 2026-12-02
 
 ---
 
 ## 1. Current Testing Status
 
-- **Automated tests:** None (`0` test files, no test runner configured).
-- **Documentation validation:** Manual link, path, and status-consistency checks performed during documentation setup.
+- **Automated unit tests:** `17` tests in [tests/test_scripts.py](../../tests/test_scripts.py) using Python's built-in `unittest` and `unittest.mock.patch` (no network required).
+  - Run command:
+    ```bash
+    python -m unittest discover -s tests -v
+    ```
+  - Covered areas:
+    - URL construction for `q`, `limit`, `agent`, and `resource_type` filters.
+    - `--type` filtering with non-empty mocked results.
+    - Error handling for `HTTPError` (404), `URLError`, `TimeoutError`, `JSONDecodeError`, `ValueError`, and `ok: false`.
+    - Invalid/empty CLI argument handling for `scripts/search.py` and `scripts/details.py`.
+    - Malformed/missing skill fields in API responses.
+- **Live API CLI checks:** Manual smoke checks against `https://skillatlas.apondas007890.workers.dev/api/skills` for search, `--agent`, `--type`, detail fetching, and 404 handling.
+- **CI/CD:** Not yet configured (no `.github/workflows/`).
 
 ---
 
-## 2. Planned Test Layers
+## 2. Planned / Remaining Test Layers
 
-Once implementation begins, the test suite should cover:
-
-1. **Unit Tests:** Query parsing, clarification triggers, ranking/scoring logic, and caching behaviour.
-2. **Contract / Integration Tests:** Read-only SkillAtlas API client behaviour against mocked and/or verified API fixtures (confirming bounded queries and no full-catalogue scans).
-3. **Safety & Boundary Tests:**
-   - Verify Scout never invokes install/write/configure actions without explicit permission.
-   - Verify prompt-injection or malicious instructions in untrusted GitHub/README content cannot override system rules.
-4. **Documentation & Link Checks:** Automated verification of Markdown links and required handover files.
+1. **Contract / Fixture Tests:** Validate against recorded snapshots of live SkillAtlas `/api/skills` and `/api/skills/:id` payloads.
+2. **Safety & Boundary Tests:** Automated checks verifying prompt-injection resilience and that no install/write actions are triggered.
+3. **CI Automation:** Run `unittest` and Markdown link checks on pull requests via GitHub Actions.
 
 ---
 
 ## 3. Reporting Rules
 
 - Never claim a test passed unless it was run after the final edit and observed passing.
-- Record exact test commands, scope, and results (including skipped or mocked tests).
+- Record exact test commands, scope, and results (including mocked vs. live checks).

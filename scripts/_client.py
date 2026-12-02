@@ -24,10 +24,19 @@ def fetch_json(url: str) -> dict[str, Any]:
     return data
 
 
-def build_search_url(query: str, limit: int) -> str:
-    """Build the `/api/skills` search URL for `query` and `limit`."""
-    params = urllib.parse.urlencode({"q": query, "limit": limit})
-    return f"{API_BASE_URL}?{params}"
+def build_search_url(
+    query: str,
+    limit: int,
+    agent: str | None = None,
+    resource_type: str | None = None,
+) -> str:
+    """Build the `/api/skills` search URL with optional `agent` and `resource_type` filters."""
+    params: dict[str, str | int] = {"q": query, "limit": limit}
+    if agent and agent.strip():
+        params["agent"] = agent.strip()
+    if resource_type and resource_type.strip():
+        params["resource_type"] = resource_type.strip()
+    return f"{API_BASE_URL}?{urllib.parse.urlencode(params)}"
 
 
 def build_details_url(skill_id: str) -> str:

@@ -36,6 +36,8 @@
 | `limit` | `integer` | Maximum number of items returned in `skills` | `limit=3` |
 | `offset` | `integer` | Pagination offset into matching results | `offset=1` |
 | `category` | `string` | Filters by category slug (e.g., `research`, `devops`) | `category=research` |
+| `agent` | `string` | Filters by compatible agent/IDE slug (e.g., `cursor`) | `agent=cursor` |
+| `resource_type` | `string` | Filters by resource type (e.g., `MCP Server`) | `resource_type=MCP%20Server` |
 
 *(Other endpoints, max `limit` caps, and rate-limit thresholds remain `Unknown` until inspected.)*
 

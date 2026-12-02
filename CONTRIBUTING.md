@@ -2,27 +2,25 @@
 
 Thank you for your interest in contributing to **SkillAtlas Scout**.
 
-> [!IMPORTANT]
-> This repository is currently in the **documentation foundation phase**. No application code or test runner exists yet. Do not invent build or test commands that are not yet implemented.
+> [!NOTE]
+> SkillAtlas Scout uses zero-dependency **Python 3** CLI scripts (`scripts/search.py`, `scripts/details.py`, `scripts/_client.py`), a root [SKILL.md](SKILL.md) agent skill definition, and built-in `unittest` tests (`tests/test_scripts.py`).
 
 ---
 
 ## 1. Before You Start
 
-1. Read [READFIRST.md](READFIRST.md) to understand the current state, boundaries, and pending decisions.
+1. Read [READFIRST.md](READFIRST.md) to understand the current state, implemented scripts, and pending work.
 2. Read [AGENTS.md](AGENTS.md) if you are using an AI coding agent (or reviewing AI-assisted contributions).
-3. Review [docs/architecture/security-and-permissions.md](docs/architecture/security-and-permissions.md) to ensure your change respects all safety boundaries.
+3. Review [docs/architecture/security-and-permissions.md](docs/architecture/security-and-permissions.md) to ensure your change respects all read-only and discovery-only safety boundaries.
 
 ---
 
 ## 2. Environment Preparation
 
-Currently, the repository contains only Markdown documentation.
+- **Required:** `git` and **Python 3** (developed and verified on Python `3.14.7`; uses only the Python standard library — no `pip install` or virtual environment dependencies required).
+- **SkillAtlas API:** Read-only public `GET /api/skills` and `GET /api/skills/:id` endpoints (`https://skillatlas.apondas007890.workers.dev/api/skills`). No D1 credentials or API keys are required.
 
-- **Required today:** `git` and a text/Markdown editor.
-- **Observed local tools in development environment:** `git`, `node`, `npm`, `python` (specific project runtime is **Not yet decided**).
-
-See [docs/development/development-setup.md](docs/development/development-setup.md) for current setup details.
+See [docs/development/development-setup.md](docs/development/development-setup.md) for full environment details.
 
 ---
 
@@ -33,10 +31,9 @@ See [docs/development/development-setup.md](docs/development/development-setup.m
    git status
    git checkout main
    ```
-2. Create a descriptive feature or documentation branch:
+2. Create a descriptive branch:
    ```bash
    git checkout -b docs/your-topic
-   # or, once code exists:
    git checkout -b feat/your-feature
    git checkout -b fix/your-bugfix
    ```
@@ -46,11 +43,21 @@ See [docs/development/development-setup.md](docs/development/development-setup.m
 
 ## 4. Running Checks
 
-- **Automated code/test checks:** None exist yet (`Not started`).
-- **Documentation checks (manual):**
-  - Verify all relative Markdown links resolve to real files.
-  - Verify status labels (`Confirmed`, `Planned`, `Proposed`, `Not yet decided`, `Unknown`, `Blocked`) are accurate.
-  - Ensure no secrets, credentials, or unverified claims are introduced.
+- **Unit tests (mocked API responses, no network required):**
+  ```bash
+  python -m unittest discover -s tests -v
+  ```
+- **Live CLI checks (requires network access):**
+  ```bash
+  python scripts/search.py "testing" --agent "cursor"
+  python scripts/details.py "petrkindlmann-qa-skills"
+  ```
+- **Git hygiene & whitespace checks:**
+  ```bash
+  git diff --check
+  git status --short
+  ```
+  *(Ensure `.gitignore` excludes `__pycache__/` and `*.pyc` files; never commit bytecode caches.)*
 
 ---
 
@@ -67,9 +74,9 @@ Every meaningful change must include:
 
 ## 6. Submitting a Pull Request
 
-1. Review `git diff` and `git status` to ensure no unintended files are included.
+1. Review `git diff` and `git status` to ensure no unintended files (or `__pycache__` artifacts) are included.
 2. Write a clear PR description explaining:
    - What changed and why.
-   - What was tested or verified (and what remains untested).
+   - Exact test commands run and their results (and what remains untested).
    - Any documentation or ADR updates included.
 3. Do not push directly to `main` or publish releases without repository owner approval.
