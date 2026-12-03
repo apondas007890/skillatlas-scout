@@ -1,8 +1,8 @@
-"""SkillAtlas Scout read-only search CLI.
+"""SkillAtlas Scout read-only local search CLI.
 
-Queries the SkillAtlas read-only Worker API (`GET /api/skills`) for a bounded
-candidate window, applies deterministic keyword-based ranking and optional
-resource-type filtering, and prints up to 3 matching resources.
+Reads the local SkillAtlas JSON catalogue snapshot (`data/catalogue/skills.json`),
+applies deterministic whole-token search, filtering, sorting, and pagination
+without querying the SkillAtlas Worker API.
 """
 
 from __future__ import annotations
@@ -11,13 +11,18 @@ import argparse
 import json
 import re
 import sys
-import urllib.error
 from typing import Any
 
-from _client import build_search_url, fetch_json, format_trust_level
+from _client import (
+    format_snapshot_freshness,
+    format_trust_level,
+    load_catalogue_snapshot,
+    normalize_agent,
+)
 
-CANDIDATE_WINDOW = 10
 DEFAULT_LIMIT = 3
+MAX_LIMIT = 50
+SORT_CHOICES = ("relevance", "quality", "stars", "name")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
@@ -76,7 +81,7 @@ def score_candidate(query_tokens: list[str], skill: dict[str, Any]) -> tuple[int
 
 
 def rank_candidates(query: str, skills: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rank candidates by whole-token relevance, preserving API order on ties."""
+    """Rank candidates by whole-token relevance, preserving input order on ties."""
     query_tokens = unique_tokens(query)
     if not query_tokens:
         return list(skills)
@@ -87,6 +92,30 @@ def rank_candidates(query: str, skills: list[dict[str, Any]]) -> list[dict[str, 
     ]
     scored.sort(key=lambda item: (item[0][0], item[0][1], item[1]), reverse=True)
     return [item[2] for item in scored]
+
+
+def matches_agent(skill: dict[str, Any], agent: str) -> bool:
+    """Check whether `skill` lists normalized `agent` as compatible."""
+    target = normalize_agent(agent)
+    if not target:
+        return True
+
+    entries = skill.get("agent_compatibility")
+    if isinstance(entries, list) and entries:
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            entry_agent = normalize_agent(str(entry.get("agent") or ""))
+            relation = str(entry.get("relation") or "").strip().lower()
+            evidence = str(entry.get("evidence") or "").strip().lower()
+            if entry_agent == target and relation != "not_applicable" and evidence != "not_applicable":
+                return True
+        return False
+
+    compat = skill.get("compatible_agents")
+    if isinstance(compat, list):
+        return any(normalize_agent(str(a)) == target for a in compat)
+    return False
 
 
 def filter_primary_type(
@@ -102,11 +131,126 @@ def filter_primary_type(
     ]
 
 
+def filter_resource_type(
+    skills: list[dict[str, Any]],
+    resource_type: str,
+    primary_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Filter skills by primary or associated `resource_types` (case-insensitive)."""
+    if primary_only:
+        return filter_primary_type(skills, resource_type)
+    target = resource_type.strip().lower()
+    matched: list[dict[str, Any]] = []
+    for skill in skills:
+        primary = str(skill.get("primary_resource_type") or "").strip().lower()
+        if primary == target:
+            matched.append(skill)
+            continue
+        raw_types = skill.get("resource_types")
+        if isinstance(raw_types, list) and any(
+            str(t).strip().lower() == target for t in raw_types
+        ):
+            matched.append(skill)
+    return matched
+
+
+def filter_category(skills: list[dict[str, Any]], category: str) -> list[dict[str, Any]]:
+    """Filter skills by `primary_category` or `categories` (case-insensitive)."""
+    target = category.strip().lower()
+    matched: list[dict[str, Any]] = []
+    for skill in skills:
+        primary = str(skill.get("primary_category") or "").strip().lower()
+        if primary == target:
+            matched.append(skill)
+            continue
+        cats = skill.get("categories")
+        if isinstance(cats, list) and any(str(c).strip().lower() == target for c in cats):
+            matched.append(skill)
+    return matched
+
+
+def search_local_skills(
+    skills: list[dict[str, Any]],
+    query: str,
+    *,
+    agent: str | None = None,
+    resource_type: str | None = None,
+    primary_type: bool = False,
+    category: str | None = None,
+    sort: str = "relevance",
+    limit: int = DEFAULT_LIMIT,
+    offset: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """Filter, score, sort, and paginate local catalogue records."""
+    candidates = list(skills)
+
+    if agent and agent.strip():
+        candidates = [s for s in candidates if matches_agent(s, agent)]
+    if resource_type and resource_type.strip():
+        candidates = filter_resource_type(candidates, resource_type, primary_only=primary_type)
+    if category and category.strip():
+        candidates = filter_category(candidates, category)
+
+    query_tokens = unique_tokens(query)
+    scored: list[tuple[tuple[int, int], int, dict[str, Any]]] = []
+    for idx, skill in enumerate(candidates):
+        hits = score_candidate(query_tokens, skill)
+        if query_tokens and hits == (0, 0):
+            continue
+        scored.append((hits, idx, skill))
+
+    if sort == "quality":
+        scored.sort(
+            key=lambda item: (
+                int(item[2].get("quality") or 0),
+                item[2].get("stars") if isinstance(item[2].get("stars"), int) else -1,
+                item[0][0],
+                item[0][1],
+                -item[1],
+            ),
+            reverse=True,
+        )
+    elif sort == "stars":
+        scored.sort(
+            key=lambda item: (
+                item[2].get("stars") if isinstance(item[2].get("stars"), int) else -1,
+                int(item[2].get("quality") or 0),
+                item[0][0],
+                -item[1],
+            ),
+            reverse=True,
+        )
+    elif sort == "name":
+        scored.sort(
+            key=lambda item: (
+                str(item[2].get("name") or "").lower(),
+                str(item[2].get("id") or ""),
+            )
+        )
+    else:  # relevance
+        scored.sort(
+            key=lambda item: (
+                item[0][0],
+                item[0][1],
+                int(item[2].get("quality") or 0),
+                item[2].get("stars") if isinstance(item[2].get("stars"), int) else -1,
+                -item[1],
+            ),
+            reverse=True,
+        )
+
+    total = len(scored)
+    safe_offset = max(0, offset)
+    safe_limit = max(1, min(MAX_LIMIT, limit))
+    page_items = [item[2] for item in scored[safe_offset : safe_offset + safe_limit]]
+    return page_items, total
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    """Parse CLI arguments for the SkillAtlas search script."""
+    """Parse CLI arguments for the SkillAtlas local search script."""
     parser = argparse.ArgumentParser(
         prog="python scripts/search.py",
-        description="Search the read-only SkillAtlas catalogue.",
+        description="Search the local read-only SkillAtlas catalogue snapshot.",
     )
     parser.add_argument("query", help="Search query in natural language or keywords.")
     parser.add_argument(
@@ -123,7 +267,35 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--primary-type",
         action="store_true",
-        help="Require --type to match primary_resource_type exactly (applied to bounded candidates).",
+        help="Require --type to match primary_resource_type exactly.",
+    )
+    parser.add_argument(
+        "--category",
+        default=None,
+        help='Optional category filter (e.g., "testing", "agents").',
+    )
+    parser.add_argument(
+        "--sort",
+        choices=SORT_CHOICES,
+        default="relevance",
+        help="Sort order (default: relevance).",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_LIMIT,
+        help=f"Maximum results per page (1-{MAX_LIMIT}, default: {DEFAULT_LIMIT}).",
+    )
+    parser.add_argument(
+        "--offset",
+        type=int,
+        default=0,
+        help="Zero-based result offset for pagination (default: 0).",
+    )
+    parser.add_argument(
+        "--snapshot",
+        default=None,
+        help="Optional path to a local SkillAtlas JSON snapshot.",
     )
     return parser.parse_args(argv)
 
@@ -174,7 +346,7 @@ def format_skill(index: int, skill: dict[str, Any]) -> str:
 
 
 def main(argv: list[str]) -> int:
-    """CLI entry point for searching the SkillAtlas catalogue."""
+    """CLI entry point for searching the local SkillAtlas snapshot."""
     try:
         args = parse_args(argv[1:])
     except SystemExit as exc:
@@ -184,7 +356,8 @@ def main(argv: list[str]) -> int:
     if not query:
         print(
             'Usage: python scripts/search.py "<query>" [--agent "<agent>"] '
-            '[--type "<resource_type>" [--primary-type]]',
+            '[--type "<resource_type>" [--primary-type]] [--category "<cat>"] '
+            '[--sort relevance|quality|stars|name] [--limit N] [--offset N]',
             file=sys.stderr,
         )
         return 2
@@ -192,56 +365,47 @@ def main(argv: list[str]) -> int:
     if args.primary_type and not (args.resource_type and args.resource_type.strip()):
         print("Error: --primary-type requires --type <resource_type>.", file=sys.stderr)
         return 2
-
-    url = build_search_url(
-        query,
-        limit=CANDIDATE_WINDOW,
-        agent=args.agent,
-        resource_type=args.resource_type,
-    )
+    if args.limit < 1 or args.limit > MAX_LIMIT:
+        print(f"Error: --limit must be between 1 and {MAX_LIMIT}.", file=sys.stderr)
+        return 2
+    if args.offset < 0:
+        print("Error: --offset must be >= 0.", file=sys.stderr)
+        return 2
 
     try:
-        data = fetch_json(url)
-    except urllib.error.HTTPError as exc:
-        print(f"Error: SkillAtlas API returned HTTP {exc.code} ({exc.reason}).", file=sys.stderr)
-        return 1
-    except urllib.error.URLError as exc:
-        print(f"Error: Could not reach SkillAtlas API ({exc.reason}).", file=sys.stderr)
-        return 1
-    except (json.JSONDecodeError, ValueError) as exc:
-        print(f"Error: Invalid response from SkillAtlas API ({exc}).", file=sys.stderr)
-        return 1
-    except TimeoutError:
-        print("Error: Request to SkillAtlas API timed out.", file=sys.stderr)
+        meta, skills = load_catalogue_snapshot(args.snapshot)
+    except (FileNotFoundError, json.JSONDecodeError, ValueError) as exc:
+        print(f"Error: Could not load local SkillAtlas snapshot ({exc}).", file=sys.stderr)
         return 1
 
-    if not data.get("ok"):
-        print("Error: SkillAtlas API reported an unsuccessful response.", file=sys.stderr)
-        return 1
+    top_results, total = search_local_skills(
+        skills,
+        query,
+        agent=args.agent,
+        resource_type=args.resource_type,
+        primary_type=args.primary_type,
+        category=args.category,
+        sort=args.sort,
+        limit=args.limit,
+        offset=args.offset,
+    )
 
-    raw_skills = data.get("skills")
-    if not isinstance(raw_skills, list):
-        raw_skills = []
-
-    candidates = [s for s in raw_skills if isinstance(s, dict)]
-    if args.primary_type and args.resource_type:
-        candidates = filter_primary_type(candidates, args.resource_type)
-
-    ranked = rank_candidates(query, candidates)
-    top_results = ranked[:DEFAULT_LIMIT]
-    total = data.get("total", len(candidates))
-
+    freshness = format_snapshot_freshness(meta)
     if not top_results:
-        print(f'No resources found in SkillAtlas for "{query}".')
+        print(f'No resources found in local SkillAtlas snapshot for "{query}".')
+        print(freshness)
         return 0
 
+    start_num = args.offset + 1
+    end_num = args.offset + len(top_results)
     print(
-        f'SkillAtlas Scout results for "{query}" '
-        f'(showing {len(top_results)} of {total}; keyword-ranked from top {len(candidates)} candidates):\n'
+        f'SkillAtlas Scout local results for "{query}" '
+        f'(showing {start_num}-{end_num} of {total}, sorted by {args.sort}):'
     )
-    for idx, skill in enumerate(top_results, start=1):
+    print(f"{freshness}\n")
+    for idx, skill in enumerate(top_results, start=start_num):
         print(format_skill(idx, skill))
-        if idx < len(top_results):
+        if idx < end_num:
             print()
 
     return 0

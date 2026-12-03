@@ -1,17 +1,21 @@
-"""SkillAtlas Scout read-only detail-fetching CLI.
+"""SkillAtlas Scout read-only local detail-lookup CLI.
 
-Queries `GET /api/skills/<id>` on the SkillAtlas read-only Worker API
-and prints a clean summary of the full resource record.
+Reads the local SkillAtlas JSON catalogue snapshot (`data/catalogue/skills.json`)
+and prints a clean summary of a single resource record without querying the Worker API.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
-import urllib.error
 from typing import Any
 
-from _client import build_details_url, fetch_json, format_trust_level
+from _client import (
+    format_snapshot_freshness,
+    format_trust_level,
+    load_catalogue_snapshot,
+)
 
 
 def format_list(value: Any, empty_label: str = "Not specified") -> str:
@@ -44,7 +48,7 @@ def format_agent_compatibility(skill: dict[str, Any]) -> str:
 
 
 def format_requirements(skill: dict[str, Any]) -> str:
-    """Summarize prerequisite/environment fields present in the API record."""
+    """Summarize prerequisite/environment fields present in the catalogue record."""
     parts: list[str] = []
     for label, key in (
         ("Environments", "environments"),
@@ -73,6 +77,9 @@ def format_details(skill: dict[str, Any]) -> str:
     skill_id = str(skill.get("id") or "unknown")
     source_url = str(skill.get("source") or "Unknown")
     resource_type = str(skill.get("primary_resource_type") or "Unknown")
+    stars_val = skill.get("stars")
+    stars_label = str(stars_val) if isinstance(stars_val, int) else "Unknown"
+    license_val = str(skill.get("license") or "").strip() or "unknown"
     description = str(
         skill.get("clean_description")
         or skill.get("description")
@@ -87,6 +94,7 @@ def format_details(skill: dict[str, Any]) -> str:
         f"Name: {name} (id: {skill_id})",
         f"URL: {source_url}",
         f"Resource Type: {resource_type}",
+        f"Stars: {stars_label} | License: {license_val}",
         f"Description: {description}",
         f"Requirements: {requirements}",
         f"Limitations: {limitations}",
@@ -96,37 +104,54 @@ def format_details(skill: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def find_skill_by_id(skills: list[dict[str, Any]], skill_id: str) -> dict[str, Any] | None:
+    """Find a single skill record by exact `id` in the local snapshot."""
+    for skill in skills:
+        if skill.get("id") == skill_id:
+            return skill
+    return None
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse CLI arguments for the SkillAtlas local detail script."""
+    parser = argparse.ArgumentParser(
+        prog="python scripts/details.py",
+        description="Inspect a SkillAtlas resource from the local JSON snapshot.",
+    )
+    parser.add_argument("skill_id", help="Exact SkillAtlas resource ID.")
+    parser.add_argument(
+        "--snapshot",
+        default=None,
+        help="Optional path to a local SkillAtlas JSON snapshot.",
+    )
+    return parser.parse_args(argv)
+
+
 def main(argv: list[str]) -> int:
-    """CLI entry point for fetching details of a single SkillAtlas resource."""
-    if len(argv) != 2 or not argv[1].strip():
-        print('Usage: python scripts/details.py "<id>"', file=sys.stderr)
+    """CLI entry point for looking up details of a single SkillAtlas resource."""
+    try:
+        args = parse_args(argv[1:])
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 2
+
+    skill_id = args.skill_id.strip()
+    if not skill_id:
+        print('Usage: python scripts/details.py "<id>" [--snapshot <path>]', file=sys.stderr)
         return 2
 
-    skill_id = argv[1].strip()
-
     try:
-        data = fetch_json(build_details_url(skill_id))
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            print(f'Skill "{skill_id}" was not found in SkillAtlas (HTTP 404).', file=sys.stderr)
-            return 1
-        print(f"Error: SkillAtlas API returned HTTP {exc.code} ({exc.reason}).", file=sys.stderr)
-        return 1
-    except urllib.error.URLError as exc:
-        print(f"Error: Could not reach SkillAtlas API ({exc.reason}).", file=sys.stderr)
-        return 1
-    except (json.JSONDecodeError, ValueError) as exc:
-        print(f"Error: Invalid response from SkillAtlas API ({exc}).", file=sys.stderr)
-        return 1
-    except TimeoutError:
-        print("Error: Request to SkillAtlas API timed out.", file=sys.stderr)
+        meta, skills = load_catalogue_snapshot(args.snapshot)
+    except (FileNotFoundError, json.JSONDecodeError, ValueError) as exc:
+        print(f"Error: Could not load local SkillAtlas snapshot ({exc}).", file=sys.stderr)
         return 1
 
-    if not data.get("ok") or not isinstance(data.get("skill"), dict):
-        print("Error: SkillAtlas API did not return a valid skill record.", file=sys.stderr)
+    skill = find_skill_by_id(skills, skill_id)
+    if skill is None:
+        print(f'Skill "{skill_id}" was not found in the local SkillAtlas snapshot.', file=sys.stderr)
         return 1
 
-    print(format_details(data["skill"]))
+    print(format_details(skill))
+    print(format_snapshot_freshness(meta))
     return 0
 
 

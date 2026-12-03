@@ -1,4 +1,4 @@
-"""Unit tests for SkillAtlas Scout CLI scripts using mocked API responses."""
+"""Unit and local-snapshot tests for SkillAtlas Scout CLI scripts."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import io
 import json
 import pathlib
 import sys
+import tempfile
 import unittest
-import urllib.error
+import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent.parent / "scripts"
@@ -20,21 +22,37 @@ import details  # noqa: E402
 import search  # noqa: E402
 
 
+def write_test_snapshot(tmp_dir: str, skills: list[dict], *, schema_version: str = "skillatlas.catalogue.v1") -> pathlib.Path:
+    """Create a temporary catalogue snapshot JSON file for offline testing."""
+    path = pathlib.Path(tmp_dir) / "skills.json"
+    payload = {
+        "schema_version": schema_version,
+        "generated_at": "2026-12-03T00:00:00Z",
+        "source": "cloudflare-d1:skillatlas-db",
+        "catalogue_version": "2026-12-03.1",
+        "source_revision": "d1-export:test",
+        "total_skills": len(skills),
+        "skills": skills,
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
 class TestSearchRankingAndFiltering(unittest.TestCase):
-    """Tests for deterministic keyword ranking and resource-type filtering."""
+    """Tests for deterministic keyword ranking, filtering, sorting, and pagination."""
 
     def test_react_testing_prefers_both_tokens_over_single_token(self) -> None:
         candidates = [
             {
                 "id": "android-testing",
                 "name": "Android Testing Skills",
-                "description": "Mobile testing workflows.",
+                "clean_description": "Mobile testing workflows.",
                 "tags": ["testing"],
             },
             {
                 "id": "react-vitest",
                 "name": "React Testing Helper",
-                "description": "Component testing for React apps.",
+                "clean_description": "Component testing for React apps.",
                 "tags": ["react", "testing"],
             },
         ]
@@ -46,13 +64,13 @@ class TestSearchRankingAndFiltering(unittest.TestCase):
             {
                 "id": "drawio",
                 "name": "Drawio Skill",
-                "description": "Diagrams for workflows.",
+                "clean_description": "Diagrams for workflows.",
                 "tags": ["asyncapi"],
             },
             {
                 "id": "pytest-api",
                 "name": "Python API Testing",
-                "description": "Test Python REST APIs with pytest.",
+                "clean_description": "Test Python REST APIs with pytest.",
                 "tags": ["python", "api", "testing"],
             },
         ]
@@ -65,13 +83,13 @@ class TestSearchRankingAndFiltering(unittest.TestCase):
             {
                 "id": "tag-only",
                 "name": "Generic Notes",
-                "description": "General notes.",
+                "clean_description": "General notes.",
                 "tags": ["azure", "data", "engineering"],
             },
             {
                 "id": "azure-de",
                 "name": "Azure Data Engineering",
-                "description": "Pipelines for Azure data engineering.",
+                "clean_description": "Pipelines for Azure data engineering.",
                 "tags": [],
             },
         ]
@@ -86,17 +104,17 @@ class TestSearchRankingAndFiltering(unittest.TestCase):
         candidate = {
             "id": "one",
             "name": "Testing Guide",
-            "description": "Testing testing testing.",
+            "clean_description": "Testing testing testing.",
             "tags": ["testing"],
         }
         score = search.score_candidate(search.unique_tokens("testing testing react"), candidate)
         self.assertEqual(score, (1, 0))
 
-    def test_stable_tie_breaking_preserves_api_order(self) -> None:
+    def test_stable_tie_breaking_preserves_order(self) -> None:
         candidates = [
-            {"id": "first", "name": "Testing A", "description": ""},
-            {"id": "second", "name": "Testing B", "description": ""},
-            {"id": "third", "name": "Testing C", "description": ""},
+            {"id": "first", "name": "Testing A", "clean_description": ""},
+            {"id": "second", "name": "Testing B", "clean_description": ""},
+            {"id": "third", "name": "Testing C", "clean_description": ""},
         ]
         ranked = search.rank_candidates("testing", candidates)
         self.assertEqual([c["id"] for c in ranked], ["first", "second", "third"])
@@ -127,21 +145,51 @@ class TestSearchRankingAndFiltering(unittest.TestCase):
         filtered = search.filter_primary_type([multi, mcp, missing], "mcp server")
         self.assertEqual([c["id"] for c in filtered], ["magic-mcp"])
 
+    def test_sorting_and_pagination_locally(self) -> None:
+        skills = [
+            {"id": "a", "name": "Zeta Tool", "clean_description": "testing", "quality": 7, "stars": 50},
+            {"id": "b", "name": "Alpha Tool", "clean_description": "testing", "quality": 9, "stars": None},
+            {"id": "c", "name": "Beta Tool", "clean_description": "testing", "quality": 8, "stars": 500},
+        ]
+        by_stars, total = search.search_local_skills(skills, "testing", sort="stars", limit=2, offset=0)
+        self.assertEqual(total, 3)
+        self.assertEqual([s["id"] for s in by_stars], ["c", "a"])
 
-class TestSearchScript(unittest.TestCase):
-    """Tests for `scripts/search.py` CLI and `_client.build_search_url`."""
+        page2, _ = search.search_local_skills(skills, "testing", sort="stars", limit=2, offset=2)
+        self.assertEqual([s["id"] for s in page2], ["b"])
 
-    def test_build_search_url_includes_filters(self) -> None:
-        url = _client.build_search_url(
-            "testing",
-            limit=10,
-            agent="cursor",
-            resource_type="MCP Server",
-        )
-        self.assertIn("q=testing", url)
-        self.assertIn("limit=10", url)
-        self.assertIn("agent=cursor", url)
-        self.assertIn("resource_type=MCP+Server", url)
+        by_name, _ = search.search_local_skills(skills, "testing", sort="name", limit=3, offset=0)
+        self.assertEqual([s["id"] for s in by_name], ["b", "c", "a"])
+
+        by_quality, _ = search.search_local_skills(skills, "testing", sort="quality", limit=3, offset=0)
+        self.assertEqual([s["id"] for s in by_quality], ["b", "c", "a"])
+
+    def test_agent_filtering_excludes_not_applicable(self) -> None:
+        skills = [
+            {
+                "id": "valid-cursor",
+                "name": "Cursor Skill",
+                "clean_description": "testing",
+                "agent_compatibility": [
+                    {"agent": "cursor", "evidence": "verified_config", "relation": "runs_inside"}
+                ],
+            },
+            {
+                "id": "na-cursor",
+                "name": "Not Applicable Skill",
+                "clean_description": "testing",
+                "agent_compatibility": [
+                    {"agent": "cursor", "evidence": "not_applicable", "relation": "not_applicable"}
+                ],
+            },
+        ]
+        items, total = search.search_local_skills(skills, "testing", agent="Cursor")
+        self.assertEqual(total, 1)
+        self.assertEqual(items[0]["id"], "valid-cursor")
+
+
+class TestLocalSnapshotClientAndFreshness(unittest.TestCase):
+    """Tests for local snapshot loading, agent normalization, and freshness display."""
 
     def test_normalize_agent_identifiers(self) -> None:
         self.assertEqual(_client.normalize_agent("Antigravity"), "antigravity")
@@ -149,247 +197,161 @@ class TestSearchScript(unittest.TestCase):
         self.assertEqual(_client.normalize_agent("Cursor"), "cursor")
         self.assertEqual(_client.normalize_agent("Gemini CLI"), "gemini-cli")
         self.assertEqual(_client.normalize_agent("OpenAI_Codex"), "openai-codex")
-        self.assertEqual(_client.normalize_agent("gemini-cli"), "gemini-cli")
         self.assertEqual(_client.normalize_agent("   "), "")
 
-    def test_build_search_url_normalizes_agent_and_omits_empty(self) -> None:
-        url_cc = _client.build_search_url("testing", limit=10, agent=" Claude Code ")
-        self.assertIn("agent=claude-code", url_cc)
-        url_empty = _client.build_search_url("testing", limit=10, agent="   ")
-        self.assertNotIn("agent=", url_empty)
-
-    def test_search_requests_bounded_window_and_displays_match_reason(self) -> None:
-        stdout = io.StringIO()
-        payload = {
-            "ok": True,
-            "total": 41,
-            "skills": [
-                {
-                    "id": "geo-optimizer",
-                    "name": "GEO Optimizer",
-                    "source": "https://github.com/example/geo",
-                    "primary_resource_type": "Agent Skill",
-                    "resource_types": ["Agent Skill", "MCP Server"],
-                    "primary_capability": "Developer workflow support",
-                    "best_for": ["SEO"],
-                    "match_reason": "Matched in description",
-                    "tested": False,
-                    "verdict": "Repo signals only.",
-                },
-                {
-                    "id": "magic-mcp",
-                    "name": "Magic MCP",
-                    "source": "https://github.com/example/magic-mcp",
-                    "primary_resource_type": "MCP Server",
-                    "resource_types": ["MCP Server"],
-                    "primary_capability": "UI generation",
-                    "best_for": ["MCP workflows"],
-                    "match_reason": "Matched in name",
-                    "tested": False,
-                    "verdict": "Repo signals only.",
-                },
-            ],
+    def test_format_snapshot_freshness(self) -> None:
+        meta = {
+            "generated_at": "2026-12-03T00:00:00Z",
+            "catalogue_version": "2026-12-03.1",
+            "total_skills": 4541,
         }
-        with patch.object(search, "fetch_json", return_value=payload) as mock_fetch:
-            with redirect_stdout(stdout):
-                code = search.main(["search.py", "mcp", "--type", "MCP Server", "--primary-type"])
-        self.assertEqual(code, 0)
-        called_url = mock_fetch.call_args[0][0]
-        self.assertIn("limit=10", called_url)
-        self.assertIn("resource_type=MCP+Server", called_url)
-        out = stdout.getvalue()
-        self.assertIn("Magic MCP (id: magic-mcp)", out)
-        self.assertNotIn("geo-optimizer", out)
-        self.assertIn("Match Reason: Matched in name", out)
-        self.assertIn("keyword-ranked", out)
+        now = datetime(2026, 12, 3, 2, 0, 0, tzinfo=timezone.utc)
+        line = _client.format_snapshot_freshness(meta, now=now)
+        self.assertIn("2026-12-03T00:00:00Z", line)
+        self.assertIn("2h ago", line)
+        self.assertIn("2026-12-03.1", line)
+        self.assertIn("4541 skills", line)
 
-    def test_primary_type_flag_requires_type(self) -> None:
-        stderr = io.StringIO()
-        with redirect_stderr(stderr):
-            code = search.main(["search.py", "mcp", "--primary-type"])
-        self.assertEqual(code, 2)
-        self.assertIn("--primary-type requires --type", stderr.getvalue())
+    def test_missing_and_invalid_snapshots_fail_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = pathlib.Path(tmp) / "missing.json"
+            with self.assertRaises(FileNotFoundError):
+                _client.load_catalogue_snapshot(missing)
 
-    def test_search_type_filter_returns_results(self) -> None:
-        stdout = io.StringIO()
-        payload = {
-            "ok": True,
-            "total": 1,
-            "skills": [
-                {
-                    "id": "qa-skills-sample",
-                    "name": "QA Skills Sample",
-                    "source": "https://github.com/example/qa-skills",
-                    "primary_resource_type": "Agent Skill",
-                    "resource_types": ["Agent Skill", "MCP Server"],
-                    "primary_capability": "Testing workflows",
-                    "best_for": ["Automated QA"],
-                    "tested": False,
-                    "verdict": "Repo signals only.",
-                }
-            ],
-        }
-        with patch.object(search, "fetch_json", return_value=payload) as mock_fetch:
-            with redirect_stdout(stdout):
-                code = search.main(["search.py", "testing", "--type", "Agent Skill"])
-        self.assertEqual(code, 0)
-        called_url = mock_fetch.call_args[0][0]
-        self.assertIn("resource_type=Agent+Skill", called_url)
-        self.assertIn("QA Skills Sample (id: qa-skills-sample)", stdout.getvalue())
-        self.assertIn("Resource Type: Agent Skill (also: MCP Server)", stdout.getvalue())
-
-    def test_search_handles_empty_query_argument(self) -> None:
-        stderr = io.StringIO()
-        with redirect_stderr(stderr):
-            code = search.main(["search.py", "   "])
-        self.assertEqual(code, 2)
-        self.assertIn("Usage:", stderr.getvalue())
-
-    def test_search_handles_missing_or_invalid_cli_arguments(self) -> None:
-        stderr = io.StringIO()
-        with redirect_stderr(stderr):
-            code_missing = search.main(["search.py"])
-            code_bad_flag = search.main(["search.py", "testing", "--unknown-flag", "x"])
-        self.assertEqual(code_missing, 2)
-        self.assertEqual(code_bad_flag, 2)
-
-    def test_search_handles_url_error(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(search, "fetch_json", side_effect=urllib.error.URLError("DNS failure")):
-            with redirect_stderr(stderr):
-                code = search.main(["search.py", "testing"])
-        self.assertEqual(code, 1)
-        self.assertIn("Could not reach SkillAtlas API", stderr.getvalue())
-
-    def test_search_handles_timeout_error(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(search, "fetch_json", side_effect=TimeoutError("timed out")):
-            with redirect_stderr(stderr):
-                code = search.main(["search.py", "testing"])
-        self.assertEqual(code, 1)
-        self.assertIn("timed out", stderr.getvalue())
-
-    def test_search_handles_bad_json(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(search, "fetch_json", side_effect=json.JSONDecodeError("bad", "", 0)):
-            with redirect_stderr(stderr):
-                code = search.main(["search.py", "testing"])
-        self.assertEqual(code, 1)
-        self.assertIn("Invalid response", stderr.getvalue())
-
-    def test_search_handles_non_object_response_value_error(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(search, "fetch_json", side_effect=ValueError("expected JSON object")):
-            with redirect_stderr(stderr):
-                code = search.main(["search.py", "testing"])
-        self.assertEqual(code, 1)
-        self.assertIn("Invalid response", stderr.getvalue())
-
-    def test_search_handles_unsuccessful_ok_false(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(search, "fetch_json", return_value={"ok": False}):
-            with redirect_stderr(stderr):
-                code = search.main(["search.py", "testing"])
-        self.assertEqual(code, 1)
-        self.assertIn("unsuccessful response", stderr.getvalue())
-
-    def test_search_handles_malformed_skill_fields(self) -> None:
-        stdout = io.StringIO()
-        payload = {
-            "ok": True,
-            "total": 1,
-            "skills": [{"id": None, "name": None, "best_for": "not-a-list"}],
-        }
-        with patch.object(search, "fetch_json", return_value=payload):
-            with redirect_stdout(stdout):
-                code = search.main(["search.py", "testing", "--agent", "cursor"])
-        self.assertEqual(code, 0)
-        self.assertIn("Unknown (id: unknown)", stdout.getvalue())
-        self.assertIn("Best For: Not specified", stdout.getvalue())
+            bad_schema = write_test_snapshot(tmp, [], schema_version="wrong.v0")
+            with self.assertRaises(ValueError):
+                _client.load_catalogue_snapshot(bad_schema)
 
 
-class TestDetailsScript(unittest.TestCase):
-    """Tests for `scripts/details.py`."""
+class TestSearchAndDetailsOfflineCLI(unittest.TestCase):
+    """Verify Scout CLI runs strictly offline against the local JSON snapshot."""
 
-    def test_details_handles_missing_or_empty_arguments(self) -> None:
-        stderr = io.StringIO()
-        with redirect_stderr(stderr):
-            code_missing = details.main(["details.py"])
-            code_empty = details.main(["details.py", "   "])
-            code_extra = details.main(["details.py", "id-one", "id-two"])
-        self.assertEqual(code_missing, 2)
-        self.assertEqual(code_empty, 2)
-        self.assertEqual(code_extra, 2)
-        self.assertIn("Usage:", stderr.getvalue())
-
-    def test_details_handles_url_error(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(details, "fetch_json", side_effect=urllib.error.URLError("connection refused")):
-            with redirect_stderr(stderr):
-                code = details.main(["details.py", "some-id"])
-        self.assertEqual(code, 1)
-        self.assertIn("Could not reach SkillAtlas API", stderr.getvalue())
-
-    def test_details_handles_timeout_error(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(details, "fetch_json", side_effect=TimeoutError("timed out")):
-            with redirect_stderr(stderr):
-                code = details.main(["details.py", "some-id"])
-        self.assertEqual(code, 1)
-        self.assertIn("timed out", stderr.getvalue())
-
-    def test_details_handles_404(self) -> None:
-        stderr = io.StringIO()
-        err = urllib.error.HTTPError(
-            url="https://example.com",
-            code=404,
-            msg="Not Found",
-            hdrs=None,  # type: ignore[arg-type]
-            fp=None,
-        )
-        try:
-            with patch.object(details, "fetch_json", side_effect=err):
-                with redirect_stderr(stderr):
-                    code = details.main(["details.py", "missing-id"])
-        finally:
-            err.close()
-        self.assertEqual(code, 1)
-        self.assertIn("not found", stderr.getvalue().lower())
-
-    def test_details_handles_bad_json(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(details, "fetch_json", side_effect=json.JSONDecodeError("bad", "", 0)):
-            with redirect_stderr(stderr):
-                code = details.main(["details.py", "some-id"])
-        self.assertEqual(code, 1)
-        self.assertIn("Invalid response", stderr.getvalue())
-
-    def test_details_handles_invalid_skill_payload(self) -> None:
-        stderr = io.StringIO()
-        with patch.object(details, "fetch_json", return_value={"ok": True, "skill": "not-a-dict"}):
-            with redirect_stderr(stderr):
-                code = details.main(["details.py", "some-id"])
-        self.assertEqual(code, 1)
-        self.assertIn("valid skill record", stderr.getvalue())
-
-    def test_details_handles_malformed_fields_gracefully(self) -> None:
-        stdout = io.StringIO()
-        payload = {
-            "ok": True,
-            "skill": {
-                "id": "sample",
-                "name": "Sample Skill",
-                "limitations": None,
-                "agent_compatibility": ["invalid-entry"],
-                "tested": None,
+    def test_search_and_details_never_call_network(self) -> None:
+        skills = [
+            {
+                "id": "magic-mcp",
+                "name": "Magic MCP",
+                "source": "https://github.com/example/magic-mcp",
+                "stars": None,
+                "license": "unknown",
+                "clean_description": "UI generation MCP server",
+                "what_it_does": "Generates UI components via MCP",
+                "best_for": ["MCP workflows"],
+                "primary_resource_type": "MCP Server",
+                "resource_types": ["MCP Server"],
+                "primary_capability": "UI generation",
+                "primary_category": "mcp",
+                "categories": ["mcp"],
+                "tags": ["mcp", "ui"],
+                "compatible_agents": ["cursor"],
+                "agent_compatibility": [
+                    {"agent": "cursor", "evidence": "declared_by_author", "relation": "connects_via_mcp"}
+                ],
+                "quality": 8,
+                "tested": False,
+                "verdict": "Repo signals only.",
+                "limitations": [],
+                "model_compatibility": "Unknown",
             },
-        }
-        with patch.object(details, "fetch_json", return_value=payload):
-            with redirect_stdout(stdout):
-                code = details.main(["details.py", "sample"])
-        self.assertEqual(code, 0)
-        self.assertIn("Name: Sample Skill (id: sample)", stdout.getvalue())
-        self.assertIn("Limitations: Not specified", stdout.getvalue())
+            {
+                "id": "geo-optimizer",
+                "name": "GEO Optimizer",
+                "source": "https://github.com/example/geo",
+                "stars": 42,
+                "license": "MIT",
+                "clean_description": "SEO skill with MCP integration",
+                "primary_resource_type": "Agent Skill",
+                "resource_types": ["Agent Skill", "MCP Server"],
+                "primary_capability": "SEO",
+                "primary_category": "marketing",
+                "categories": ["marketing"],
+                "tags": ["mcp", "seo"],
+                "compatible_agents": ["claude-code"],
+                "quality": 7,
+                "tested": False,
+                "verdict": "Repo signals only.",
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_path = write_test_snapshot(tmp, skills)
+
+            def fail_network(*_args, **_kwargs):
+                raise AssertionError("Scout must not perform network requests during search/details")
+
+            with patch.object(urllib.request, "urlopen", side_effect=fail_network):
+                out_search = io.StringIO()
+                with redirect_stdout(out_search):
+                    code_search = search.main(
+                        [
+                            "search.py",
+                            "mcp",
+                            "--type",
+                            "MCP Server",
+                            "--primary-type",
+                            "--snapshot",
+                            str(snap_path),
+                        ]
+                    )
+                self.assertEqual(code_search, 0)
+                search_text = out_search.getvalue()
+                self.assertIn("Magic MCP (id: magic-mcp)", search_text)
+                self.assertNotIn("geo-optimizer", search_text)
+                self.assertIn("Local Snapshot: 2026-12-03T00:00:00Z", search_text)
+
+                out_details = io.StringIO()
+                with redirect_stdout(out_details):
+                    code_details = details.main(
+                        ["details.py", "magic-mcp", "--snapshot", str(snap_path)]
+                    )
+                self.assertEqual(code_details, 0)
+                details_text = out_details.getvalue()
+                self.assertIn("Name: Magic MCP (id: magic-mcp)", details_text)
+                self.assertIn("Stars: Unknown | License: unknown", details_text)
+                self.assertIn("Limitations: Not specified", details_text)
+                self.assertIn("Local Snapshot: 2026-12-03T00:00:00Z", details_text)
+
+    def test_search_argument_validation(self) -> None:
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.assertEqual(search.main(["search.py", "   "]), 2)
+            self.assertEqual(search.main(["search.py", "mcp", "--primary-type"]), 2)
+            self.assertEqual(search.main(["search.py", "mcp", "--limit", "0"]), 2)
+            self.assertEqual(search.main(["search.py", "mcp", "--offset", "-1"]), 2)
+
+    def test_details_missing_skill_and_bad_args(self) -> None:
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.assertEqual(details.main(["details.py"]), 2)
+            self.assertEqual(details.main(["details.py", "   "]), 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_path = write_test_snapshot(tmp, [{"id": "only-one", "name": "Only One"}])
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code = details.main(["details.py", "missing-id", "--snapshot", str(snap_path)])
+            self.assertEqual(code, 1)
+            self.assertIn("not found in the local SkillAtlas snapshot", err.getvalue())
+
+    def test_real_bundled_snapshot_search_and_details(self) -> None:
+        if not _client.DEFAULT_SNAPSHOT_PATH.is_file():
+            self.skipTest("Bundled snapshot not present")
+
+        def fail_network(*_args, **_kwargs):
+            raise AssertionError("Bundled snapshot test must not touch network")
+
+        with patch.object(urllib.request, "urlopen", side_effect=fail_network):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = search.main(["search.py", "vitest", "--limit", "3"])
+            self.assertEqual(code, 0)
+            self.assertIn("Local Snapshot:", out.getvalue())
+
+            out_det = io.StringIO()
+            with redirect_stdout(out_det):
+                code_det = details.main(["details.py", "anthropic-skills"])
+            self.assertEqual(code_det, 0)
+            self.assertIn("id: anthropic-skills", out_det.getvalue())
 
 
 if __name__ == "__main__":

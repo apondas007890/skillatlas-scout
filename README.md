@@ -1,15 +1,15 @@
 # SkillAtlas Scout
 
-**Status:** Phase 4+ — Keyword Relevance, Type Filtering, CI, and Compatibility Docs
+**Status:** Local Catalogue Snapshot (`skillatlas.catalogue.v1`, `4,541` skills) — Offline Search, Filtering, Sorting & Pagination
 
-**Last Updated:** 2026-12-02
+**Last Updated:** 2026-12-03
 
 **Repository:** https://github.com/apondas007890/skillatlas-scout
 
-SkillAtlas Scout is an agent-independent AI resource discovery and recommendation assistant that connects to the main SkillAtlas catalogue.
+SkillAtlas Scout is an agent-independent AI resource discovery and recommendation assistant backed by a **local JSON snapshot** (`data/catalogue/skills.json`) synced from the canonical **SkillAtlas** catalogue.
 
 > [!NOTE]
-> Scout uses zero-dependency **Python 3** scripts ([scripts/search.py](scripts/search.py), [scripts/details.py](scripts/details.py)), a root [SKILL.md](SKILL.md) skill definition, and mocked `unittest` tests ([tests/test_scripts.py](tests/test_scripts.py)). Search ranking is deterministic keyword-based ranking (not semantic search).
+> Scout uses zero-dependency **Python 3** scripts ([scripts/search.py](scripts/search.py), [scripts/details.py](scripts/details.py)), a bundled local catalogue snapshot ([data/catalogue/skills.json](data/catalogue/skills.json)), a root [SKILL.md](SKILL.md) skill definition, and offline `unittest` tests ([tests/test_scripts.py](tests/test_scripts.py)). Ordinary search and detail lookups run **100% locally** without querying the SkillAtlas Worker API. Search ranking is deterministic keyword-based ranking (not semantic search).
 
 ---
 
@@ -46,24 +46,34 @@ Requires **Git** and **Python 3** (uses standard library only; no `pip install` 
    git clone https://github.com/apondas007890/skillatlas-scout.git
    cd skillatlas-scout
    ```
-2. **Search the SkillAtlas catalogue** (bounded 10-candidate window, deterministic whole-token keyword ranking, top 3 returned):
+2. **Search the local SkillAtlas snapshot** (deterministic whole-token ranking, local filtering/sorting/pagination, and snapshot freshness indicator):
    ```bash
    python scripts/search.py "testing" --agent "cursor"
-   python scripts/search.py "mcp" --type "MCP Server" --primary-type
+   python scripts/search.py "mcp" --type "MCP Server" --primary-type --sort stars --limit 5 --offset 0
    ```
-   - `--type` filters by associated `resource_types`. Add `--primary-type` to require an exact `primary_resource_type` match (applied client-side to the bounded candidate set).
-3. **Fetch full details for a specific resource ID:**
+   - `--type` filters by associated `resource_types`. Add `--primary-type` to require an exact `primary_resource_type` match.
+   - `--category`, `--sort` (`relevance|quality|stars|name`), `--limit`, and `--offset` operate locally on `data/catalogue/skills.json`.
+3. **Look up full details for a specific resource ID (offline):**
    ```bash
    python scripts/details.py "petrkindlmann-qa-skills"
    ```
+4. **Refresh Scout's local snapshot from SkillAtlas:**
+   Run the canonical sync script from the `ai-skills-index` repository:
+   ```bash
+   node ../ai-skills-index/scripts/sync-scout-snapshot.mjs --export-remote
+   ```
+   Or sync from an existing SQL export (`--from-sql`) and verify matching SHA-256 hashes on both copies.
 
 ### Option B: AI Agent Skill
 
-Copying `SKILL.md` alone is **insufficient** — you must include both `SKILL.md` and the complete `scripts/` directory:
+Copying `SKILL.md` alone is **insufficient** — you must include `SKILL.md`, `scripts/`, and `data/catalogue/skills.json`:
 
 ```text
 <agent-skills-dir>/skillatlas-scout/
 ├── SKILL.md
+├── data/
+│   └── catalogue/
+│       └── skills.json
 └── scripts/
     ├── _client.py
     ├── search.py
@@ -90,9 +100,9 @@ Once installed, ask your agent to discover tools or skills for a task (e.g., *"U
 | :--- | :--- |
 | Repository & Documentation Structure | **Confirmed / Active** |
 | Core Architecture & Tech Stack | **Confirmed** (Python 3 stdlib + `SKILL.md`; see [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md)) |
-| SkillAtlas API Contract | **Confirmed** (`GET /api/skills` & `GET /api/skills/:id` inspected `2026-12-02`) |
-| Search Relevance & Type Filtering | **Implemented** (deterministic keyword ranking + `--agent`, `--type`, `--primary-type`) |
-| Automated Unit Tests (`tests/test_scripts.py`) | **Implemented** (`27` mocked `unittest` tests) |
+| SkillAtlas Data Source | **Local JSON Snapshot** (`data/catalogue/skills.json`, `skillatlas.catalogue.v1`, `4,541` skills; synced from SkillAtlas) |
+| Search Relevance, Sorting & Pagination | **Implemented** (deterministic keyword ranking + `--agent`, `--type`, `--primary-type`, `--category`, `--sort`, `--limit`, `--offset`, freshness indicator) |
+| Automated Unit Tests (`tests/test_scripts.py`) | **Implemented** (`17` offline `unittest` tests, including no-network verification) |
 | CI/CD (`.github/workflows/ci.yml`) | **Added** (pending GitHub Actions run) |
 | Agent Compatibility Evidence | **4** official docs verified (live agent workflows not yet tested); **8** pending verification |
 | License | **Confirmed (MIT)** — [LICENSE](LICENSE) |

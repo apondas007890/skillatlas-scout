@@ -1,41 +1,29 @@
 # SkillAtlas Integration Architecture
 
-**Status:** `Confirmed` principles, `Unknown` API contract (pending inspection)  
-**Last Updated:** 2026-12-02
+**Status:** `Implemented` (Local JSON Snapshot Sync — Zero Worker/D1 Queries per Scout Request)  
+**Last Updated:** 2026-12-03
 
 ---
 
 ## 1. Relationship Between SkillAtlas and SkillAtlas Scout
 
-- **SkillAtlas** is the main website and central resource catalogue, hosted on **Cloudflare Workers** and **Cloudflare D1** (Free plan).
-- **SkillAtlas Scout** is the recommendation assistant that queries SkillAtlas to help users discover, compare, and evaluate resources.
-- Scout **must not** create a second independent catalogue or maintain a private copy of the full database.
+- **SkillAtlas (`D:\ai-skills-index`)** is the canonical website, catalogue, and Cloudflare D1 (`skillatlas-db`) owner.
+- **SkillAtlas Scout (`D:\skillatlas-scout`)** is the read-only discovery assistant.
+- Scout receives an identical, SHA-256-verified copy of `data/catalogue/skills.json` (`skillatlas.catalogue.v1`) synced from SkillAtlas rather than maintaining an independent database or querying the Worker/D1 on every user request.
 
 ---
 
-## 2. Read-Only API Boundary (Confirmed Requirement)
+## 2. Why Local Snapshot Sync Replaces Per-Query Worker Calls
 
-- Scout must connect to SkillAtlas through a **controlled, read-only API**.
-- Scout must **not** receive direct production Cloudflare D1 credentials.
-- Scout must **not** write to, mutate, or administer the SkillAtlas catalogue.
-- **API Contract Status:** `Unknown` — the exact endpoints, query parameters, authentication/rate-limit headers, and response schemas of the SkillAtlas Worker API have **not yet been inspected**. Do not assume an endpoint exists until verified.
+Cloudflare's free-tier D1 daily read quota is a hard constraint. The SkillAtlas website continues to use D1 with two-phase FTS queries and edge caching (`worker.js`), while Scout reads `data/catalogue/skills.json` locally so:
 
-See [docs/integrations/skillatlas-api.md](../integrations/skillatlas-api.md) for the API inspection checklist.
+1. Ordinary `search.py` and `details.py` invocations make **zero** Worker/D1 requests.
+2. Scout works offline and prints the snapshot's `generated_at` freshness timestamp on every run.
+3. Scout never receives D1 credentials and never writes to the catalogue.
+4. Refreshing Scout's data is a single repeatable command run from SkillAtlas:
+   ```bash
+   node ../ai-skills-index/scripts/sync-scout-snapshot.mjs --export-remote
+   ```
+5. Upstream GitHub inspection (outside the snapshot) is optional and requires explicit user permission and network access.
 
----
-
-## 3. Cloudflare Free Plan Constraints (Mandatory Design Rules)
-
-Because the SkillAtlas catalogue operates on Cloudflare Workers and D1 on a Free plan, Scout's integration must be designed around strict resource efficiency:
-
-1. **Use the existing Worker API where possible:** Avoid duplicating backend logic or bypassing Worker endpoints.
-2. **Never fetch the full catalogue per recommendation:** Do not pull all records on every user query.
-3. **Use efficient indexed searches:** Rely on targeted search/filter queries supported by the SkillAtlas API.
-4. **Limit candidate results:** Request small, bounded candidate pages (e.g., top-N relevant candidates) before detailed inspection.
-5. **Retrieve details only when needed:** Fetch full resource metadata only for shortlisted candidates.
-6. **Cache reusable data appropriately:** Cache stable catalogue metadata, search results, or upstream evidence within appropriate TTLs to avoid repeat Worker/D1 hits.
-7. **Retrieve upstream GitHub evidence selectively:** Fetch only what is needed (e.g., targeted README/manifest metadata) rather than cloning full repositories.
-8. **Avoid unnecessary D1 reads and writes:** Do not trigger write-on-read side effects or unindexed full-table scans through API calls.
-9. **Monitor Worker requests and CPU usage:** Keep request fan-out low and predictable.
-10. **Keep Scout independent of direct database access:** Scout interacts strictly over HTTP/API boundaries.
-11. **No unapproved paid infrastructure:** Do not introduce a separate paid database or paid AI backend without a clear need and explicit owner approval.
+See [docs/integrations/skillatlas-api.md](../integrations/skillatlas-api.md) for the SkillAtlas Worker API reference (used by the website and external HTTP consumers).

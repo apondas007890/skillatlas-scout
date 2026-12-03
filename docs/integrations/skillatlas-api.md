@@ -1,15 +1,16 @@
 # SkillAtlas API Integration
 
-**Status:** `Confirmed` (Live read-only `/api/skills` endpoint inspected on `2026-12-02`)  
-**Last Updated:** 2026-12-02
+**Status:** `Superseded for Scout CLI` (Scout now reads local `data/catalogue/skills.json`; Worker API remains active for the SkillAtlas website and external HTTP consumers)  
+**Last Updated:** 2026-12-03
 
 ---
 
-## 1. Integration Mandate (Confirmed)
+## 1. Integration Mandate (Updated)
 
-- **Source of Truth:** Scout queries the existing SkillAtlas catalogue rather than maintaining a separate catalogue.
-- **Access Mode:** Controlled, **read-only** HTTP API served by SkillAtlas (Cloudflare Workers + D1).
-- **Forbidden:** Direct production D1 database credentials or write/mutation access.
+- **Source of Truth:** SkillAtlas D1 (`skillatlas-db`) is the canonical catalogue.
+- **Scout Data Access:** Scout reads its local JSON snapshot (`data/catalogue/skills.json`, schema `skillatlas.catalogue.v1`) synced via `sync-scout-snapshot.mjs` in SkillAtlas. Ordinary Scout search and detail requests **do not query** the Worker API.
+- **Worker API (`worker.js`):** Serves the SkillAtlas website and external HTTP consumers using edge caching and two-phase D1 reads.
+- **Forbidden:** Direct production D1 database credentials or write/mutation access in Scout.
 
 ---
 

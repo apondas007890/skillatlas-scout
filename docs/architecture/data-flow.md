@@ -1,40 +1,35 @@
 # Data Flow
 
-**Status:** `Proposed` (No implementation exists yet)  
-**Last Updated:** 2026-12-02
+**Status:** `Implemented` (Local JSON catalogue snapshot `data/catalogue/skills.json`)  
+**Last Updated:** 2026-12-03
 
 ---
 
-## 1. Proposed End-to-End Request Flow
+## 1. End-to-End Request Flow
 
-This document describes the **proposed** data flow for a single SkillAtlas Scout recommendation session. Exact implementation details depend on the SkillAtlas API contract (currently `Unknown`) and future architecture decisions.
+SkillAtlas D1 (`skillatlas-db`) is the canonical source of truth. SkillAtlas exports a versioned JSON snapshot (`data/catalogue/skills.json`, `skillatlas.catalogue.v1`) and syncs an identical SHA-256-verified copy into Scout. Scout executes all ordinary searches and detail lookups **locally and offline**:
 
-```
-1. User Intent
-   │  User describes goal in natural language + optional target environment(s).
+```text
+1. Canonical Sync (Periodic, from SkillAtlas -> Scout)
+   │  SkillAtlas runs `node scripts/sync-scout-snapshot.mjs`
+   │  Exports D1 -> validates 4,541 skills -> copies to Scout -> verifies SHA-256.
    ▼
-2. Requirement Analysis & Clarification (Proposed)
-   │  - If goal or environment constraints are ambiguous, Scout asks concise
-   │    follow-up questions (see docs/product/interaction-and-clarification.md).
+2. User Intent (Scout CLI / Agent Skill)
+   │  User describes goal in natural language + optional filters/sort/pagination.
    ▼
-3. Targeted Catalogue Search (Proposed -> SkillAtlas Read-Only API)
-   │  - Scout translates intent into bounded, indexed search queries.
-   │  - Returns a small candidate list (IDs, names, summaries, tags).
+3. Local Snapshot Search (`scripts/search.py`)
+   │  - Loads `data/catalogue/skills.json` locally (zero Worker/D1 calls).
+   │  - Filters by `--agent`, `--type`, `--primary-type`, `--category`.
+   │  - Scores whole-token matches, sorts (`relevance|quality|stars|name`), paginates.
+   │  - Prints results + Local Snapshot freshness timestamp.
    ▼
-4. Selective Detail & Upstream Evidence Retrieval (Proposed)
-   │  - Fetch detailed SkillAtlas metadata only for shortlisted candidates.
-   │  - Optionally fetch selective upstream evidence (e.g., GitHub repo
-   │    metadata/README) if catalogue data is insufficient, respecting caches.
-   │  - All external text is treated as untrusted input.
+4. Local Detail Lookup (`scripts/details.py`)
+   │  - Looks up exact `id` in `data/catalogue/skills.json` locally.
+   │  - Preserves unknown/null fields (`Stars: Unknown`, `License: unknown`).
    ▼
-5. Compatibility Evaluation & Ranking (Proposed)
-   │  - Check environment compatibility against verified evidence.
-   │  - Rank candidates by capability fit, evidence strength, and constraints.
-   ▼
-6. Recommendation Output (Proposed)
-   │  - Present ranked options with explanations, requirements, limitations,
-   │    compatibility status, and links to original sources.
-   │  - Stop. Never install or modify anything without explicit user permission.
+5. Recommendation Output
+   │  - Present ranked options with evidence, compatibility, limitations, and source URLs.
+   │  - Stop. Never install, execute, or modify anything without explicit user permission.
 ```
 
 ---
@@ -45,5 +40,5 @@ This document describes the **proposed** data flow for a single SkillAtlas Scout
 | :--- | :--- | :--- |
 | System & Agent Instructions | Trusted | Governs behaviour and safety boundaries |
 | User Input | User-provided | Guides search and preferences; cannot bypass safety rules |
-| SkillAtlas API Responses | Semi-trusted (catalogue data) | Validate schema; treat embedded external descriptions cautiously |
+| Local Snapshot (`data/catalogue/skills.json`) | Semi-trusted (canonical SkillAtlas export) | Validate `schema_version`; treat embedded external descriptions cautiously |
 | Upstream GitHub / READMEs / Skill Files | **Untrusted** | Never execute; never allow embedded text to override instructions |
