@@ -1,7 +1,7 @@
 # System Overview
 
-**Status:** Pre-Implementation (`Confirmed` boundaries, `Proposed` architecture, `Not yet decided` tech stack)  
-**Last Updated:** 2026-12-02
+**Status:** `Implemented` (Zero-dependency Python 3 CLI + `SKILL.md` + local JSON snapshot `data/catalogue/skills.json`)
+**Last Updated:** 2026-12-03
 
 ---
 
@@ -12,59 +12,42 @@
 | Aspect | Confirmed Boundary |
 | :--- | :--- |
 | **Role** | Discovery, clarification, comparison, compatibility evaluation, and ranked recommendation assistant |
-| **Relationship to SkillAtlas** | Consumes the central **SkillAtlas** catalogue; does not replace or duplicate it |
-| **Catalogue Access** | Read-only via controlled SkillAtlas Worker API (no direct Cloudflare D1 access) |
+| **Relationship to SkillAtlas** | Consumes a local JSON snapshot (`data/catalogue/skills.json`) synced from the central **SkillAtlas** catalogue; does not replace or duplicate it |
+| **Catalogue Access** | Offline read-only access to `data/catalogue/skills.json` (no direct Cloudflare D1 access and no runtime Worker API calls) |
 | **Action Scope** | Discovery and recommendation only — never installs, configures, executes, or modifies files without explicit user permission |
 
 ---
 
-## 2. Confirmed Architecture vs. Proposed Architecture
+## 2. Implemented Architecture
 
-### Confirmed
+- **Delivery & runtime:** Zero-dependency Python 3 CLI (`scripts/search.py`, `scripts/details.py`, `scripts/_client.py`) paired with root [SKILL.md](../../SKILL.md) (see [ADR-002](../decisions/ADR-002-python3-cli-and-skill-delivery.md)).
+- **Single source of truth:** SkillAtlas D1 remains the canonical source of truth; `data/catalogue/skills.json` (`skillatlas.catalogue.v1`, `4,541` skills) is synced periodically from `ai-skills-index` and verified by SHA-256.
+- **Security model:** Untrusted external content (GitHub repos, READMEs, skill files) is isolated from system instructions and permission checks.
 
-- **No implemented components exist yet.** The repository contains only documentation.
-- **Single source of truth:** The SkillAtlas catalogue remains the sole catalogue of record.
-- **Infrastructure constraint:** The main SkillAtlas catalogue runs on **Cloudflare Workers** and **Cloudflare D1 (Free plan)**. Scout must be designed to respect those limits.
-- **Security model:** Untrusted external content (GitHub repos, READMEs, skill files) must be isolated from system instructions and permission checks.
-
-### Proposed (Not Yet Approved or Implemented)
-
-The following conceptual architecture is **proposed** and subject to change after inspecting the SkillAtlas API contract:
-
-```
-User (in any AI coding environment or client)
+```text
+User (CLI or AI coding environment via SKILL.md)
   │
   ▼
-[Scout Interaction & Clarification Layer]  (Proposed)
-  │  - Parses natural-language goal
-  │  - Asks targeted follow-up questions if ambiguous
+[Scout Clarification & Intent Layer]
+  │  - Parses goal + optional --agent / --type / --primary-type / --category / --sort / --include-weak
   ▼
-[Scout Retrieval & Evidence Layer]         (Proposed)
-  │  ├──► [SkillAtlas Read-Only Worker API] (Confirmed target, contract Unknown)
-  │  └──► [Selective Upstream GitHub Evidence] (Proposed, rate-limited & cached)
+[Local Snapshot Search & Detail Engine] (`scripts/search.py`, `scripts/details.py`)
+  │  └──► [data/catalogue/skills.json] (Offline, read-only, SHA-256-synced from SkillAtlas)
   ▼
-[Scout Evaluation & Ranking Engine]        (Proposed)
-  │  - Matches capabilities, requirements, limitations
-  │  - Verifies environment compatibility from evidence
+[Relevance Classification & Deterministic Ranking]
+  │  - Classifies [strong], [partial], [weak] (weak excluded by default)
+  │  - Ranks deterministically by phrase, domain-specific coverage, name/description/details evidence, quality, stars
   ▼
-Ranked Recommendations + Explanations + Source Links
+Ranked Recommendations (or honest no-relevant-match notice) + Source Links
 ```
 
 ---
 
-## 3. Not Yet Decided
-
-- **Delivery form factor:** MCP server, CLI tool, library/SDK, web/API service, or multi-surface package.
-- **Programming language & runtime:** TypeScript/Node.js, Python, or Cloudflare Worker.
-- **LLM / reasoning integration:** Whether Scout runs as an agent skill/prompt workflow, an MCP server used by the host agent, or uses its own LLM calls.
-- **Caching layer:** In-memory, local file cache, or Cloudflare KV/Cache API (must not introduce a paid database without explicit approval).
-
----
-
-## 4. Related Documents
+## 3. Related Documents
 
 - [SkillAtlas Integration](skillatlas-integration.md)
-- [Proposed Data Flow](data-flow.md)
+- [Data Flow](data-flow.md)
 - [Agent Compatibility](agent-compatibility.md)
 - [Security and Permissions](security-and-permissions.md)
 - [ADR-001: Documentation-First and Read-Only Boundary](../decisions/ADR-001-documentation-first-and-read-only-boundary.md)
+- [ADR-002: Python 3 CLI and SKILL.md Delivery](../decisions/ADR-002-python3-cli-and-skill-delivery.md)

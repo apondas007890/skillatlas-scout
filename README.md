@@ -52,7 +52,7 @@ Requires **Git** and **Python 3** (uses standard library only; no `pip install` 
    python scripts/search.py "mcp" --type "MCP Server" --primary-type --sort stars --limit 5 --offset 0
    ```
    - `--type` filters by associated `resource_types`. Add `--primary-type` to require an exact `primary_resource_type` match.
-   - `--category`, `--sort` (`relevance|quality|stars|name`), `--limit`, and `--offset` operate locally on `data/catalogue/skills.json`.
+   - `--category`, `--sort` (`relevance|quality|stars|name`), `--limit`, `--offset`, and `--include-weak` (optional; weaker matches are excluded by default) operate locally on `data/catalogue/skills.json`.
 3. **Look up full details for a specific resource ID (offline):**
    ```bash
    python scripts/details.py "petrkindlmann-qa-skills"
@@ -101,8 +101,8 @@ Once installed, ask your agent to discover tools or skills for a task (e.g., *"U
 | Repository & Documentation Structure | **Confirmed / Active** |
 | Core Architecture & Tech Stack | **Confirmed** (Python 3 stdlib + `SKILL.md`; see [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md)) |
 | SkillAtlas Data Source | **Local JSON Snapshot** (`data/catalogue/skills.json`, `skillatlas.catalogue.v1`, `4,541` skills; synced from SkillAtlas) |
-| Search Relevance, Sorting & Pagination | **Implemented** (deterministic keyword ranking + `--agent`, `--type`, `--primary-type`, `--category`, `--sort`, `--limit`, `--offset`, freshness indicator) |
-| Automated Unit Tests (`tests/test_scripts.py`) | **Implemented** (`17` offline `unittest` tests, including no-network verification) |
+| Search Relevance, Sorting & Pagination | **Implemented** (deterministic keyword ranking, quality-tier filtering, `--agent`, `--type`, `--primary-type`, `--category`, `--sort`, `--limit`, `--offset`, `--include-weak`, freshness indicator) |
+| Automated Unit Tests (`tests/test_scripts.py`) | **Implemented** (`29` offline `unittest` tests, including no-network verification) |
 | CI/CD (`.github/workflows/ci.yml`) | **Added** (pending GitHub Actions run) |
 | Agent Compatibility Evidence | **4** official docs verified (live agent workflows not yet tested); **8** pending verification |
 | License | **Confirmed (MIT)** — [LICENSE](LICENSE) |

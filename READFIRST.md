@@ -4,7 +4,7 @@
 >
 > **Documentation rule:** After every completed task, update all affected documentation and update this file last.
 >
-> **Last Updated:** 2026-12-02
+> **Last Updated:** 2026-12-03
 
 ---
 
@@ -17,9 +17,9 @@
 | Repository URL | https://github.com/apondas007890/skillatlas-scout |
 | Main ecosystem | SkillAtlas |
 | Project type | AI resource discovery and recommendation assistant |
-| Current status | Phase 4 — Advanced filtering (`--agent`, `--type`), `unittest` suite, and `README.md` setup guide implemented |
-| Main catalogue | Existing SkillAtlas catalogue |
-| Primary integration | SkillAtlas read-only API (`Confirmed`: `GET /api/skills` and `GET /api/skills/:id`) |
+| Current status | Implemented — Offline JSON snapshot search, quality-tier filtering (`--include-weak`), sorting, pagination, `29` unit tests |
+| Main catalogue | Existing SkillAtlas catalogue (`data/catalogue/skills.json`, `4,541` skills) |
+| Primary integration | Offline read-only JSON snapshot (`data/catalogue/skills.json`, schema `skillatlas.catalogue.v1`, synced from SkillAtlas) |
 
 ## 2. What is SkillAtlas Scout?
 
@@ -285,9 +285,9 @@ See [docs/architecture/security-and-permissions.md](docs/architecture/security-a
 | Programming language | `Confirmed` (Phase 2): Python 3 (`urllib.request`, `json`, zero external dependencies) |
 | Runtime | `Confirmed` (Phase 2): Python `3.14.7` |
 | AI integration | `Confirmed` (Phase 2): Root `SKILL.md` agent skill instructions |
-| SkillAtlas API | `Confirmed`: `GET /api/skills` (`q`, `limit`, `offset`, `category`, `agent`, `resource_type`) and `GET /api/skills/:id` |
-| Database access | `Confirmed`: Read-only through SkillAtlas Worker API (no direct D1 access) |
-| Cloudflare integration | `Confirmed` (API consumer); requires explicit `User-Agent` header |
+| SkillAtlas data source | `Implemented`: Local JSON snapshot (`data/catalogue/skills.json`, `skillatlas.catalogue.v1`, `4,541` skills; zero runtime API calls) |
+| Database access | `Confirmed`: Offline snapshot synced from SkillAtlas D1 (no direct D1 access) |
+| Cloudflare integration | `Not used at runtime`: Snapshot exported offline from `ai-skills-index` |
 | GitHub evidence retrieval | `Planned` |
 | Testing framework | `Confirmed` (Phase 4): Python built-in `unittest` ([tests/test_scripts.py](tests/test_scripts.py)) |
 | CI/CD | `Added`: [ci.yml](.github/workflows/ci.yml) (Python `3.11`, `3.12`, `3.13`; pending first GitHub Actions run) |
@@ -314,14 +314,14 @@ Pre-`2026-12-02` development history: `Unknown` / None. Full ledger: [docs/devel
 ### Confirmed
 
 - The project name is **SkillAtlas Scout** (`skillatlas-scout`), licensed under **MIT** ([LICENSE](LICENSE)).
-- Scout is a discovery-only assistant connected to the SkillAtlas read-only Worker API (`GET /api/skills`, verified `2026-12-02`).
-- Core search CLI ([scripts/search.py](scripts/search.py)), detail CLI ([scripts/details.py](scripts/details.py)), shared client ([scripts/_client.py](scripts/_client.py)), and multi-turn agent skill ([SKILL.md](SKILL.md)) are implemented and validated against the live API.
+- Scout is a discovery-only assistant backed by a local read-only SkillAtlas JSON snapshot (`data/catalogue/skills.json`, `4,541` skills).
+- Core search CLI ([scripts/search.py](scripts/search.py)), detail CLI ([scripts/details.py](scripts/details.py)), shared snapshot/formatting helper ([scripts/_client.py](scripts/_client.py)), and multi-turn agent skill ([SKILL.md](SKILL.md)) are implemented and run 100% offline.
 - [ADR-001](docs/decisions/ADR-001-documentation-first-and-read-only-boundary.md) and [ADR-002](docs/decisions/ADR-002-python3-cli-and-skill-delivery.md) are `Accepted`.
 - It targets 12 AI coding environments (compatibility evidence `Pending verification`).
 - It must never install or execute resources without explicit user permission.
 
-- Automated unit tests ([tests/test_scripts.py](tests/test_scripts.py)) using `unittest` with mocked API responses are implemented and passing (`29/29`).
-- Deterministic keyword-based ranking (10-candidate window, whole-token matching, `match_reason` output), `--primary-type` exact filtering, and lowercase kebab-case `normalize_agent` (`scripts/_client.py`) are implemented.
+- Automated unit tests ([tests/test_scripts.py](tests/test_scripts.py)) using `unittest` against the local snapshot (`data/catalogue/skills.json`) and temporary fixtures are implemented and passing (`29/29`, offline, including `socket`/`http.client`/`urllib` network-blocking checks).
+- Deterministic keyword-based ranking (whole-token + plural/accent folding, phrase bigram matching, generic vs. specific token weighting, boilerplate stripping, `[strong]`/`[partial]`/`[weak]` classification with weak matches excluded by default unless `--include-weak` is passed), `--primary-type` exact filtering, `--category`, `--sort`, `--limit`/`--offset`, and lowercase kebab-case `normalize_agent` (`scripts/_client.py`) are implemented.
 - Official skill format/path docs verified for Antigravity, Claude Code, Cursor, and OpenAI Codex (live agent workflows not yet tested); remaining 8 environments are `Pending verification`.
 - GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) added (not yet executed on GitHub).
 
@@ -336,6 +336,18 @@ Do not treat unconfirmed items as implemented.
 
 ## 18. Completed work
 
+- **`2026-12-03` (Partial-Match Audit & False-Negative Fix) — Multi-token `name`/`description`/non-boilerplate `details` evidence and 29 passing tests:**
+  - **What changed:** Refined `evaluate_match()` in `scripts/search.py` to count non-boilerplate `what_it_does`/`best_for` (`body_tokens`) alongside `name`/`description` (`doc_matched >= 2`, `specific_doc_matched >= 2` or phrase/name anchor), restoring valid `[partial]` matches like `AntiSlopUI` (`React frontend development`) while keeping capability-only and single-token false positives (`Sql To ER`, `Meta Ads Skill`, `Azure Openai Llm Notes`, `Football Docs`, `SEOmator SEO Audit`) excluded; added regression assertions in `tests/test_scripts.py` (`29` tests); updated `READFIRST.md`.
+  - **Tests/Checks performed:** `python -m unittest discover -s tests -v`, targeted CLI audit queries, combined filter/sort/pagination checks, `py_compile`, `git diff --check`, and `data/catalogue/skills.json` SHA-256 verification.
+  - **Results:** `29/29` unit tests passed (`OK`); `React frontend development` returns `AntiSlopUI` (`[partial]`); `SQL debugging` and `Azure data engineering` cleanly report `No strong or partial matches found`; `Security review` returns `2` `[strong]` matches; `data/catalogue/skills.json` SHA-256 unchanged (`22219fb1254fe4de24d4effc76020b22b537004c218f68d24b6b09b4d7cfbedd`).
+- **`2026-12-03` (Search Relevance & Socket-Level Offline Verification) — Phrase matching, adjacent-tech penalties, and 27 passing tests:**
+  - **What changed:** Added `score_relevance` (phrase bigrams, core-field coverage, `React Native` non-native penalty, `Apache 2.0` license-only penalty) and `[strong]`/`[partial]`/`[weak]` labels in `scripts/search.py`; added 4 regression & socket/http-level offline tests (`27` total) in `tests/test_scripts.py`; updated `CHANGELOG.md` and `READFIRST.md`.
+  - **Tests/Checks performed:** `27` unit tests (`unittest`), all 10 real-world CLI queries, combined CLI filter/sort/pagination/determinism checks, `py_compile`, `git diff --check`, and `data/catalogue/skills.json` SHA-256 verification.
+  - **Results:** `27/27` unit tests passed (`OK`); `Python code review` top 5 all code-review tools; `React frontend development` `#1` `AntiSlopUI`; `data/catalogue/skills.json` SHA-256 unchanged (`22219fb1254fe4de24d4effc76020b22b537004c218f68d24b6b09b4d7cfbedd`).
+- **`2026-12-03` (Local Snapshot Real-World Validation & Bug Fixes) — Offline search quality, edge-case fixes, and regression tests:**
+  - **What changed:** Fixed punctuation-only queries (`"!!!"` returning all `4,541` skills -> now exits `2`), Unicode accent folding (`NFKD`), `--offset >= total` pagination message, malformed `quality`/`stars` sorting (`_safe_int`), plural token folding (`_fold_token`), field-weighted relevance tie-breaking (`name`/`description` before `quality`/`stars`), local `Match Reason` explanations (`describe_match`), and multi-type/`Capability`/`Best For` output in `scripts/details.py`. Added `6` regression tests (`23` total) in `tests/test_scripts.py`. `data/catalogue/skills.json` was not modified.
+  - **Tests/Checks performed:** `python -m unittest discover -s tests -v` (`23` tests, including `urllib.request.urlopen` network-blocking assertions), 10 real-world CLI searches, edge-case CLI checks, `git diff data/catalogue/skills.json`, and `git diff --check`.
+  - **Results:** `23/23` unit tests passed (`OK`); all 10 real-world queries and edge cases passed offline; `data/catalogue/skills.json` unchanged; `git diff --check` clean.
 - **`2026-12-02` (Agent Identifier Normalization Fix) — `normalize_agent` in `scripts/_client.py`:**
   - **What changed:** Added `normalize_agent(agent)` in `scripts/_client.py` (trims, lowercases, replaces spaces/underscores with hyphens, no invented aliases) and called it in `build_search_url`; added 2 unit tests (`29` total) in `tests/test_scripts.py`; updated `docs/integrations/skillatlas-api.md`, `CHANGELOG.md`, and `READFIRST.md`.
   - **Tests/Checks performed:** `python -m unittest discover -s tests -v`, live `search.py "testing"` with `--agent "Antigravity"`, `"Claude Code"`, `"Cursor"`, and `"Gemini CLI"`, `git diff --check`, and Markdown link checks.
@@ -385,8 +397,8 @@ Do not treat unconfirmed items as implemented.
 
 ## 22. Testing and validation
 
-- **Unit tests (`2026-12-02`):**
-  - `python -m unittest discover -s tests -v` -> `Ran 29 tests`, `OK` (mocked API responses covering `normalize_agent`, keyword ranking, substring avoidance, tie-breaking, `--primary-type`, `build_search_url` filters, `URLError`, `TimeoutError`, `404`, `ok: false`, invalid/empty CLI arguments, bad JSON, and malformed fields).
+- **Local snapshot unit tests (`2026-12-03`):**
+  - `python -m unittest discover -s tests -v` -> `Ran 27 tests`, `OK` (offline tests verifying zero network calls across `urllib.request`, `socket`, and `http.client`, phrase matching, adjacent-tech/license penalties, keyword/plural/accent ranking, `--primary-type`, `--sort`/`--limit`/`--offset`, punctuation-only queries, malformed `quality`/`stars`, and `details.py` multi-type output).
 - **Agent identifier normalization live validation (`2026-12-02`):**
   - `python scripts/search.py "testing" --agent "Antigravity"` -> `exit code 0`, `3 of 3` (matches `agent=antigravity`).
   - `python scripts/search.py "testing" --agent "Claude Code"` -> `exit code 0`, `3 of 47` (matches `agent=claude-code`).
@@ -413,7 +425,7 @@ See [docs/development/testing-strategy.md](docs/development/testing-strategy.md)
 ## 23. Deployment and release status
 
 - **Local development:** v0.1 Preview improvements (`search.py` ranking & `--primary-type`, `27` tests, `SKILL.md`, `README.md`, `supported-environments.md`, `.github/workflows/ci.yml`) implemented locally.
-- **Local tests:** `29/29` `unittest` unit tests passed; live `--agent` normalization, `--type`/`--primary-type` searches, and nested skill dir checks passed.
+- **Local tests:** `27/27` offline `unittest` tests passed (`2026-12-03`); 10 real-world CLI queries and combined filter/sort/pagination checks passed offline.
 - **Local commits:** Phase 1–4 committed and pushed to `origin/main` (`3313f48`); v0.1 Preview improvements are uncommitted in working tree.
 - **GitHub pushes:** v0.1 Preview improvements not yet pushed (awaiting user review).
 - **CI results:** `.github/workflows/ci.yml` added locally; not yet executed on GitHub Actions.

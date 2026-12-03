@@ -108,6 +108,21 @@ def format_snapshot_freshness(
     return f"Local Snapshot: {ts_part} ({age_label}{version_part}, {total_skills} skills)"
 
 
+def format_resource_types(skill: dict[str, Any]) -> str:
+    """Format primary and associated resource types when they differ."""
+    primary = str(skill.get("primary_resource_type") or "Unknown").strip() or "Unknown"
+    raw_types = skill.get("resource_types")
+    if isinstance(raw_types, list):
+        extras = [
+            str(t).strip()
+            for t in raw_types
+            if str(t).strip() and str(t).strip().lower() != primary.lower()
+        ]
+        if extras:
+            return f"{primary} (also: {', '.join(extras)})"
+    return primary
+
+
 def format_trust_level(skill: dict[str, Any]) -> str:
     """Summarize review evidence from `tested` flag and `verdict`."""
     tested = skill.get("tested")

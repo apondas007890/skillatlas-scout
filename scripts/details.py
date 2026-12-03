@@ -12,6 +12,7 @@ import sys
 from typing import Any
 
 from _client import (
+    format_resource_types,
     format_snapshot_freshness,
     format_trust_level,
     load_catalogue_snapshot,
@@ -76,15 +77,17 @@ def format_details(skill: dict[str, Any]) -> str:
     name = str(skill.get("name") or "Unknown")
     skill_id = str(skill.get("id") or "unknown")
     source_url = str(skill.get("source") or "Unknown")
-    resource_type = str(skill.get("primary_resource_type") or "Unknown")
+    resource_type = format_resource_types(skill)
+    capability = str(skill.get("primary_capability") or "Unknown")
     stars_val = skill.get("stars")
-    stars_label = str(stars_val) if isinstance(stars_val, int) else "Unknown"
+    stars_label = str(stars_val) if isinstance(stars_val, int) and not isinstance(stars_val, bool) else "Unknown"
     license_val = str(skill.get("license") or "").strip() or "unknown"
     description = str(
         skill.get("clean_description")
         or skill.get("description")
         or "Not specified"
     )
+    best_for = format_list(skill.get("best_for"))
     requirements = format_requirements(skill)
     limitations = format_list(skill.get("limitations"))
     compatibility = format_agent_compatibility(skill)
@@ -94,8 +97,10 @@ def format_details(skill: dict[str, Any]) -> str:
         f"Name: {name} (id: {skill_id})",
         f"URL: {source_url}",
         f"Resource Type: {resource_type}",
+        f"Capability: {capability}",
         f"Stars: {stars_label} | License: {license_val}",
         f"Description: {description}",
+        f"Best For: {best_for}",
         f"Requirements: {requirements}",
         f"Limitations: {limitations}",
         f"Agent Compatibility: {compatibility}",

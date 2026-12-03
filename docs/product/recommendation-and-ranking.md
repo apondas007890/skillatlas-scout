@@ -1,32 +1,26 @@
 # Recommendation Behaviour, Ranking, and Evaluation Criteria
 
-**Status:** `Proposed` / `Not yet decided` (Exact scoring weights and API-backed filters depend on SkillAtlas API inspection)  
-**Last Updated:** 2026-12-02
+**Status:** `Implemented` (Deterministic local keyword ranking + quality-tier classification in [scripts/search.py](../../scripts/search.py))
+**Last Updated:** 2026-12-03
 
 ---
 
-## 1. Recommendation Principles (Confirmed Direction)
+## 1. Recommendation Principles (Confirmed & Implemented)
 
-Every recommendation produced by SkillAtlas Scout should be:
+Every recommendation produced by SkillAtlas Scout is:
 
-- **Evidence-backed:** Grounded in SkillAtlas catalogue metadata and, where needed, selective upstream evidence.
-- **Honest about uncertainty:** Explicitly state when compatibility, maintenance status, or requirements are `Unknown` or `Unverified`.
-- **Transparent about trade-offs:** Explain *why* a resource is ranked where it is, including prerequisites and limitations.
-- **Source-linked:** Always provide links to the original resource source and/or SkillAtlas entry.
+- **Evidence-backed:** Grounded in the local SkillAtlas snapshot (`data/catalogue/skills.json`).
+- **Honest about uncertainty:** Explicitly preserves `Unknown` / `unknown` fields and states when matches are `partial` or when no relevant matches exist.
+- **Transparent about match strength:** Classifies results into `[strong]`, `[partial]`, and `[weak]` with `Match Reason` explanations. Weak matches are excluded from normal recommendations by default and can be inspected separately with `--include-weak`.
+- **Source-linked:** Always provides links to the original resource source.
 
 ---
 
-## 2. Proposed Evaluation Dimensions
+## 2. Implemented Evaluation & Ranking Pipeline
 
-Exact scoring formulas are **Not yet decided**, but candidate evaluation is proposed to consider:
-
-| Dimension | What It Evaluates |
-| :--- | :--- |
-| **Capability Fit** | How directly the resource addresses the user's stated goal |
-| **Environment Compatibility** | Verified support for the user's target AI coding environment(s) |
-| **Evidence & Maintenance** | Presence of clear documentation, active maintenance signals, and verifiable claims |
-| **Prerequisites & Friction** | Required accounts, API keys, paid services, runtime dependencies, or setup complexity |
-| **Known Limitations** | Documented gaps, platform restrictions, or security considerations |
+- **Relevance classification (`evaluate_match`):** Multi-token queries require at least `2` matched core tokens, `2` tokens in `name`/`clean_description`/non-boilerplate `details`, and a domain-specific anchor (`2+` specific tokens, phrase match, or `name` hit) for `[partial]`/`[strong]`. Generic filler words alone do not qualify.
+- **Deterministic ranking (`score_relevance`):** Prioritizes actionable skills over passive reference collections/adjacent variants, phrase bigrams, domain-specific coverage, `name`/`clean_description`/non-boilerplate `details` hits, `quality`, and `stars`.
+- **Sorting & filtering:** Supports `--sort relevance|quality|stars|name`, `--agent`, `--type`, `--primary-type`, `--category`, `--limit`, `--offset`, and `--include-weak`.
 
 ---
 

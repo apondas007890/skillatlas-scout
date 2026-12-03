@@ -1,15 +1,15 @@
 # Release and Deployment Process
 
-**Status:** `Not started` (No releases, no CI/CD, not deployed)  
-**Last Updated:** 2026-12-02
+**Status:** `Active` (CI configured via `.github/workflows/ci.yml`; `v0.1.0` tagged on GitHub)
+**Last Updated:** 2026-12-03
 
 ---
 
 ## 1. Current Status
 
-- **Deployed:** No.
-- **Releases:** None.
-- **CI/CD:** None configured (`.github/workflows/` does not exist).
+- **Deployed to Cloudflare:** No (Scout runs locally/offline via Python 3 CLI and `SKILL.md`).
+- **Releases:** `v0.1.0` pre-release published on GitHub.
+- **CI/CD:** [.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs `python -m unittest discover -s tests -v` on Python `3.11`, `3.12`, and `3.13`.
 - **Remote Push Policy:** Do not push to GitHub or publish a release without explicit owner approval.
 
 ---

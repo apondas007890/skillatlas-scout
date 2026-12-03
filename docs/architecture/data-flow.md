@@ -20,8 +20,9 @@ SkillAtlas D1 (`skillatlas-db`) is the canonical source of truth. SkillAtlas exp
 3. Local Snapshot Search (`scripts/search.py`)
    │  - Loads `data/catalogue/skills.json` locally (zero Worker/D1 calls).
    │  - Filters by `--agent`, `--type`, `--primary-type`, `--category`.
-   │  - Scores whole-token matches, sorts (`relevance|quality|stars|name`), paginates.
-   │  - Prints results + Local Snapshot freshness timestamp.
+   │  - Classifies relevance (`[strong]`/`[partial]`, excluding `[weak]` unless `--include-weak` is passed).
+   │  - Ranks deterministically, sorts (`relevance|quality|stars|name`), and paginates.
+   │  - Prints results + `Match Tiers` summary + Local Snapshot freshness timestamp.
    ▼
 4. Local Detail Lookup (`scripts/details.py`)
    │  - Looks up exact `id` in `data/catalogue/skills.json` locally.

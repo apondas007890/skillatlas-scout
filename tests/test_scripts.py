@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import pathlib
+import socket
 import sys
 import tempfile
 import unittest
@@ -352,6 +354,304 @@ class TestSearchAndDetailsOfflineCLI(unittest.TestCase):
                 code_det = details.main(["details.py", "anthropic-skills"])
             self.assertEqual(code_det, 0)
             self.assertIn("id: anthropic-skills", out_det.getvalue())
+
+    def test_punctuation_only_query_rejected_with_usage(self) -> None:
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = search.main(["search.py", "!!!"])
+        self.assertEqual(code, 2)
+        self.assertIn("Usage:", stderr.getvalue())
+
+    def test_unicode_accent_folding_in_tokenize(self) -> None:
+        self.assertEqual(search.unique_tokens("café 🚀"), ["cafe"])
+
+    def test_offset_beyond_total_reports_page_boundary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_path = write_test_snapshot(
+                tmp,
+                [{"id": "s1", "name": "Vitest Helper", "clean_description": "vitest"}],
+            )
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = search.main(
+                    ["search.py", "vitest", "--offset", "5", "--snapshot", str(snap_path)]
+                )
+            self.assertEqual(code, 0)
+            self.assertIn("No results on this page", out.getvalue())
+            self.assertIn("offset 5 >= total 1", out.getvalue())
+
+    def test_malformed_quality_and_stars_do_not_crash_sorting(self) -> None:
+        skills = [
+            {"id": "a", "name": "Tool A", "clean_description": "sql", "quality": "bad", "stars": True},
+            {"id": "b", "name": "Tool B", "clean_description": "sql", "quality": None, "stars": "100"},
+        ]
+        for sort_mode in ("relevance", "quality", "stars", "name"):
+            items, total = search.search_local_skills(skills, "sql", sort=sort_mode)
+            self.assertEqual(total, 2)
+            self.assertEqual(len(items), 2)
+
+    def test_name_and_description_hits_beat_stars_tie_breaker(self) -> None:
+        skills = [
+            {
+                "id": "generic-high-stars",
+                "name": "Opengap",
+                "clean_description": "A git-native agent standard.",
+                "what_it_does": "Provides agent workflows.",
+                "quality": 9,
+                "stars": 50000,
+            },
+            {
+                "id": "exact-name-match",
+                "name": "Git Workflow",
+                "clean_description": "Trunk-based git workflow.",
+                "what_it_does": "Git workflow rules.",
+                "quality": 7,
+                "stars": 10,
+            },
+        ]
+        items, total = search.search_local_skills(skills, "Git workflows", sort="relevance", include_weak=True)
+        self.assertEqual(total, 2)
+        self.assertEqual(items[0]["id"], "exact-name-match")
+
+    def test_local_match_reason_and_multitype_details_output(self) -> None:
+        skills = [
+            {
+                "id": "geo-optimizer",
+                "name": "GEO Optimizer",
+                "source": "https://github.com/example/geo",
+                "primary_resource_type": "Agent Skill",
+                "resource_types": ["Agent Skill", "MCP Server"],
+                "primary_capability": "SEO",
+                "clean_description": "SEO skill with MCP integration",
+                "best_for": ["SEO audits"],
+                "tested": False,
+                "verdict": "Repo signals only.",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_path = write_test_snapshot(tmp, skills)
+            out_s = io.StringIO()
+            with redirect_stdout(out_s):
+                code_s = search.main(["search.py", "mcp database", "--include-weak", "--snapshot", str(snap_path)])
+            self.assertEqual(code_s, 0)
+            self.assertIn("Match Reason: [weak] Matched 1/2 tokens (mcp in description); missing: database", out_s.getvalue())
+
+            out_d = io.StringIO()
+            with redirect_stdout(out_d):
+                code_d = details.main(["details.py", "geo-optimizer", "--snapshot", str(snap_path)])
+            self.assertEqual(code_d, 0)
+            self.assertIn("Resource Type: Agent Skill (also: MCP Server)", out_d.getvalue())
+            self.assertIn("Capability: SEO", out_d.getvalue())
+            self.assertIn("Best For: SEO audits", out_d.getvalue())
+
+    def test_phrase_match_beats_split_words_in_code_review(self) -> None:
+        skills = [
+            {
+                "id": "claude-workflow",
+                "name": "Claude Code My Workflow",
+                "clean_description": "Template for Python analysis and multi-agent review.",
+                "quality": 9,
+                "stars": 2000,
+            },
+            {
+                "id": "open-code-review",
+                "name": "Alibaba Open Code Review",
+                "clean_description": "Enterprise code review system.",
+                "quality": 8,
+                "stars": 500,
+            },
+        ]
+        items, _ = search.search_local_skills(skills, "Python code review", sort="relevance")
+        self.assertEqual(items[0]["id"], "open-code-review")
+
+    def test_react_frontend_prefers_web_react_over_react_native(self) -> None:
+        skills = [
+            {
+                "id": "react-native-bp",
+                "name": "React Native Best Practices",
+                "clean_description": "React Native mobile optimization.",
+                "best_for": ["Supporting Frontend tasks"],
+                "quality": 9,
+            },
+            {
+                "id": "anti-slop-ui",
+                "name": "AntiSlopUI",
+                "clean_description": "Web UI code for HTML, CSS, Tailwind, React.",
+                "best_for": ["Frontend web applications"],
+                "quality": 8,
+            },
+        ]
+        items, total = search.search_local_skills(
+            skills, "React frontend development", sort="relevance", include_weak=True
+        )
+        self.assertEqual(total, 2)
+        self.assertEqual(items[0]["id"], "anti-slop-ui")
+        self.assertEqual(items[1]["id"], "react-native-bp")
+
+    def test_apache_license_text_penalized_for_apache_spark_query(self) -> None:
+        skills = [
+            {
+                "id": "pm-skills",
+                "name": "Pm Skills",
+                "clean_description": "Product management skills. Apache 2.0.",
+                "quality": 9,
+                "stars": 5000,
+            },
+            {
+                "id": "spark-helper",
+                "name": "Spark ETL",
+                "clean_description": "PySpark data pipelines.",
+                "quality": 7,
+                "stars": 10,
+            },
+        ]
+        items, _ = search.search_local_skills(skills, "Apache Spark / PySpark", sort="relevance")
+        self.assertEqual(items[0]["id"], "spark-helper")
+
+    def test_all_network_paths_blocked_during_search_and_details(self) -> None:
+        def fail_network(*_args, **_kwargs):
+            raise AssertionError("Network access is forbidden during local search/details")
+
+        with (
+            patch.object(urllib.request, "urlopen", side_effect=fail_network),
+            patch.object(socket, "create_connection", side_effect=fail_network),
+            patch.object(socket.socket, "connect", side_effect=fail_network),
+            patch.object(http.client.HTTPConnection, "request", side_effect=fail_network),
+            patch.object(http.client.HTTPSConnection, "request", side_effect=fail_network),
+        ):
+            out_s = io.StringIO()
+            with redirect_stdout(out_s):
+                code_s = search.main(["search.py", "React frontend development", "--limit", "3"])
+            self.assertEqual(code_s, 0)
+            self.assertIn("Local Snapshot:", out_s.getvalue())
+
+            out_d = io.StringIO()
+            with redirect_stdout(out_d):
+                code_d = details.main(["details.py", "anti-slop-ui"])
+            self.assertEqual(code_d, 0)
+            self.assertIn("id: anti-slop-ui", out_d.getvalue())
+
+    def test_boilerplate_ignored_for_technical_docs_and_git_workflows(self) -> None:
+        skills = [
+            {
+                "id": "aitoearn",
+                "name": "AiToEarn",
+                "clean_description": "Agent Skill for agent workflow skills (upstream documentation requires manual review).",
+                "what_it_does": "Upstream documentation at https://example.com/README.md is primarily non-English; see the source repository for full technical specifications.",
+                "best_for": ["Works with: codex", "Evaluating AiToEarn for agent workflow skills workflows", "Supporting Documentation tasks"],
+                "tags": ["agent-skills", "douyin"],
+            }
+        ]
+        items_doc, total_doc = search.search_local_skills(skills, "Technical documentation")
+        self.assertEqual(total_doc, 0)
+        self.assertEqual(items_doc, [])
+
+        items_git, total_git = search.search_local_skills(skills, "Git workflows")
+        self.assertEqual(total_git, 0)
+        self.assertEqual(items_git, [])
+
+    def test_false_positive_penalties_and_weak_labels(self) -> None:
+        # 1. Apache 2.0 license text is stripped from scoring so Pm Skills does not match Apache Spark.
+        pm_skills = {
+            "id": "pm-skills",
+            "name": "Pm Skills",
+            "clean_description": "Product management skills. Apache 2.0.",
+            "quality": 9,
+        }
+        items_sp, total_sp = search.search_local_skills([pm_skills], "Apache Spark / PySpark")
+        self.assertEqual(total_sp, 0)
+        self.assertEqual(items_sp, [])
+
+        # 2. Match strength consistency: strong vs partial (2+ tokens) vs weak (1-token multi-query).
+        strong_skill = {"id": "s", "name": "Security Review", "clean_description": "Security review for PRs."}
+        partial_skill = {"id": "p", "name": "Code Review", "clean_description": "Code review for PRs."}
+        single_token_skill = {"id": "st", "name": "SQL To ER", "clean_description": "Convert SQL to ER diagrams."}
+        weak_skill = {"id": "w", "name": "Notes", "clean_description": "Unrelated.", "what_it_does": "Custom sql helper."}
+        self.assertIn("[strong]", search.describe_match(["security", "review"], strong_skill))
+        self.assertIn("[partial]", search.describe_match(["python", "code", "review"], partial_skill))
+        self.assertIn("[weak]", search.describe_match(["sql", "debugging"], single_token_skill))
+        self.assertIn("[weak]", search.describe_match(["sql", "debugging"], weak_skill))
+
+        # 3. Generic-only matches are excluded when specific query tokens exist, and
+        # passive reference "Notes" rank below actionable tools.
+        video_skill = {
+            "id": "video-gen",
+            "name": "Video Gen",
+            "clean_description": "An automated video generator.",
+            "quality": 9,
+        }
+        testing_skill = {
+            "id": "unit-tester",
+            "name": "Unit Testing",
+            "clean_description": "Testing framework.",
+            "quality": 7,
+        }
+        items_auto, total_auto = search.search_local_skills(
+            [video_skill, testing_skill], "Automated testing", include_weak=True
+        )
+        self.assertEqual(total_auto, 1)
+        self.assertEqual([s["id"] for s in items_auto], ["unit-tester"])
+
+        notes_skill = {
+            "id": "azure-notes",
+            "name": "Azure OpenAI Notes",
+            "clean_description": "A curated collection of resources for Azure.",
+            "primary_capability": "Scientific & data research",
+            "quality": 9,
+        }
+        deploy_skill = {
+            "id": "azure-cli",
+            "name": "Azure CLI",
+            "clean_description": "Deploy data pipelines to Azure.",
+            "quality": 7,
+        }
+        items_az, _ = search.search_local_skills([notes_skill, deploy_skill], "Azure data engineering")
+        self.assertEqual(items_az[0]["id"], "azure-cli")
+
+        # 4. Incidental mention without name or phrase anchor is [weak], not [partial]/[strong].
+        incidental = {
+            "id": "seo-audit",
+            "name": "SEO Audit",
+            "clean_description": "Check SEO, security, and performance, and review site health.",
+            "primary_capability": "Security auditing & vetting",
+        }
+        self.assertIn("[weak]", search.describe_match(["security", "review"], incidental))
+
+        # 5. Default search excludes weak matches; --include-weak surfaces them separately.
+        with tempfile.TemporaryDirectory() as tmp:
+            snap_path = write_test_snapshot(tmp, [weak_skill])
+            out_default = io.StringIO()
+            with redirect_stdout(out_default):
+                code_default = search.main(["search.py", "sql debugging", "--snapshot", str(snap_path)])
+            self.assertEqual(code_default, 0)
+            self.assertIn("No strong or partial matches found", out_default.getvalue())
+            self.assertIn("1 weaker related match excluded by default", out_default.getvalue())
+
+            out_weak = io.StringIO()
+            with redirect_stdout(out_weak):
+                code_weak = search.main(
+                    ["search.py", "sql debugging", "--include-weak", "--snapshot", str(snap_path)]
+                )
+            self.assertEqual(code_weak, 0)
+            self.assertIn("Weaker related matches", out_weak.getvalue())
+            self.assertIn("Notes (id: w)", out_weak.getvalue())
+
+        # 6. Non-boilerplate best_for + description evidence qualifies as [partial] (no false negative),
+        # while capability-only generic metadata does not (no false positive).
+        antislop_like = {
+            "id": "ui-guard",
+            "name": "UI Guard",
+            "clean_description": "Web UI helper for React and Tailwind.",
+            "best_for": ["Frontend web applications"],
+        }
+        football_like = {
+            "id": "sports-docs",
+            "name": "Sports Docs",
+            "clean_description": "Football data analytics docs.",
+            "primary_capability": "Software engineering workflows",
+        }
+        self.assertIn("[partial]", search.describe_match(["react", "frontend", "development"], antislop_like))
+        self.assertIn("[weak]", search.describe_match(["azure", "data", "engineering"], football_like))
 
 
 if __name__ == "__main__":
