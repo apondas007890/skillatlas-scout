@@ -1,6 +1,6 @@
 # SkillAtlas API Integration
 
-**Status:** `Superseded for Scout CLI` (Scout now reads local `data/catalogue/skills.json`; Worker API remains active for the SkillAtlas website and external HTTP consumers)  
+**Status:** `Superseded for Scout CLI` (Scout now reads local `data/catalogue/skills.json`; Worker API remains active for the SkillAtlas website and external HTTP consumers)
 **Last Updated:** 2026-12-03
 
 ---

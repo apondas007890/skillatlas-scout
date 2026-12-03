@@ -1,6 +1,6 @@
 # Data Flow
 
-**Status:** `Implemented` (Local JSON catalogue snapshot `data/catalogue/skills.json`)  
+**Status:** `Implemented` (Local JSON catalogue snapshot `data/catalogue/skills.json`)
 **Last Updated:** 2026-12-03
 
 ---

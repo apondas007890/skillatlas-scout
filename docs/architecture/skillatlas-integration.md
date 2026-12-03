@@ -1,6 +1,6 @@
 # SkillAtlas Integration Architecture
 
-**Status:** `Implemented` (Local JSON Snapshot Sync — Zero Worker/D1 Queries per Scout Request)  
+**Status:** `Implemented` (Local JSON Snapshot Sync — Zero Worker/D1 Queries per Scout Request)
 **Last Updated:** 2026-12-03
 
 ---
